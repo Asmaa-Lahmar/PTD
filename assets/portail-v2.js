@@ -5,7 +5,7 @@
 (function () {
   const KEY = 'portail-scolarite-v1';
   const DAY = 86400000;
-  const UNIVERSITE = 'Université — nom à préciser';
+  const UNIVERSITE = 'ENSA';
 
   const ME = { id: 'E21400187', name: 'Inès Benali', initials: 'IB', programme: 'Licence 3 Économie-Gestion', email: 'ines.benali@etu.universite.fr' };
   const AGENT = { name: 'Samira Haddad', initials: 'SH', service: 'Scolarité centrale' };

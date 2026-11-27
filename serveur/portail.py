@@ -7,8 +7,8 @@ préférences, coordonnées et pièces justificatives.
 
     python serveur/portail.py                      démarre sur http://127.0.0.1:8766
     python serveur/portail.py --port 9000
-    python serveur/portail.py compte --email x@y.fr --nom "Prénom Nom" --role agent --service centrale
-    python serveur/portail.py mot-de-passe --email x@y.fr
+    python serveur/portail.py compte --email prenom.nom@usms.ma --nom "Prénom Nom" --role agent --service centrale
+    python serveur/portail.py mot-de-passe --email prenom.nom@usms.ma
     python serveur/portail.py reinitialiser        recrée les données de démonstration
 """
 from __future__ import annotations
@@ -34,6 +34,9 @@ from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import documents  # noqa: E402  (modèles de documents ENSA Khouribga)
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get('PORTAIL_DATA', Path(__file__).resolve().parent / 'donnees'))
 DAY = 86_400_000
@@ -41,14 +44,14 @@ SESSION_MS = 8 * 3600 * 1000
 REMEMBER_MS = 30 * 86_400_000
 MAX_UPLOAD = 5 * 1024 * 1024
 MAX_BODY = 12 * 1024 * 1024
-UNIVERSITE = 'Université — nom à préciser'
+UNIVERSITE = 'ENSA Khouribga — Université Sultan Moulay Slimane'
 
 # ── Référentiel (miroir de assets/portail.js) ─────────────────────────────
 SERVICES = {
-    'centrale': 'Scolarité centrale',
-    'composante': 'Scolarité de la composante',
+    'centrale': 'Service de la scolarité',
+    'composante': 'Service des examens',
     'diplomes': 'Bureau des diplômes',
-    'stages': 'Bureau des stages',
+    'stages': 'Centre de carrière – stages',
     'accueil': 'Accueil – cartes étudiantes',
 }
 ANNEES = ['2026-2027', '2025-2026', '2024-2025']
@@ -59,39 +62,60 @@ def F(id, label, type, **kw):
 
 
 TYPES = {
-    'attestation': dict(label='Attestation de scolarité', service='centrale', sla=2, fields=[
+    'attestation': dict(label='Attestation de scolarité', service='centrale', sla=2, signature=True, fields=[
         F('annee', 'Année universitaire', 'select', options=ANNEES, required=True, default=ANNEES[0]),
-        F('motif', 'Motif', 'radio', options=['CAF / logement', 'Bourse', 'Transports', 'Employeur', 'Autre'], required=True, default='CAF / logement'),
+        F('motif', 'Motif', 'radio', options=['Bourse (Minhaty)', 'Internat / cité universitaire', 'AMO étudiants (AMOE)', 'Allocations familiales', 'Employeur', 'Autre'], required=True, default='Bourse (Minhaty)'),
         F('motif_autre', 'Précisez le motif', 'text', required=True, show=lambda d: d.get('motif') == 'Autre'),
         F('format', 'Format', 'radio', options=['Numérique (PDF signé)', 'Papier'], required=True, default='Numérique (PDF signé)'),
         F('exemplaires', 'Nombre d’exemplaires', 'number', min=1, max=3, default=1, show=lambda d: d.get('format') == 'Papier'),
         F('retrait', 'Mode de remise', 'radio', options=['Retrait au guichet', 'Envoi postal'], required=True, default='Retrait au guichet', show=lambda d: d.get('format') == 'Papier'),
         F('adresse', 'Adresse postale', 'textarea', required=True, show=lambda d: d.get('format') == 'Papier' and d.get('retrait') == 'Envoi postal'),
+        F('signature_electronique', 'Demander la signature électronique', 'switch', default=True, help='Document signé électroniquement par la direction (cachet, date, code de vérification) et téléchargeable en PDF. Sans cette option : signature manuscrite et cachet.', show=lambda d: d.get('format') != 'Papier'),
     ]),
-    'releve': dict(label='Relevé de notes', service='composante', sla=5, extra=lambda d: 2 if d.get('langue') == 'Anglais' else 0, fields=[
+    'releve': dict(label='Relevé de notes', service='composante', sla=5, signature=True, extra=lambda d: 2 if d.get('langue') == 'Anglais' else 0, fields=[
         F('annee', 'Année universitaire', 'select', options=ANNEES, required=True, default=ANNEES[1]),
-        F('semestres', 'Semestres concernés', 'checkbox', options=['S1', 'S2', 'S3', 'S4', 'S5', 'S6'], required=True, default=[]),
-        F('session', 'Session', 'radio', options=['Session 1', 'Session 2 (rattrapage)'], required=True, default='Session 1'),
+        F('semestres', 'Semestres concernés', 'checkbox', options=['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10'], required=True, default=[]),
+        F('session', 'Session', 'radio', options=['Session normale', 'Session de rattrapage'], required=True, default='Session normale'),
         F('langue', 'Langue', 'radio', options=['Français', 'Anglais'], required=True, default='Français'),
         F('destinataire', 'Établissement destinataire', 'text', required=True, show=lambda d: d.get('langue') == 'Anglais'),
-        F('cachet', 'Avec cachet et signature originale', 'switch', default=True),
+        F('signature_electronique', 'Demander la signature électronique', 'switch', default=True, help='Document signé électroniquement par la direction (cachet, date, code de vérification) et téléchargeable en PDF. Sans cette option : signature manuscrite et cachet.'),
+        F('cachet', 'Avec cachet et signature originale', 'switch', default=True, show=lambda d: not d.get('signature_electronique')),
     ]),
-    'reussite': dict(label='Attestation de réussite', service='diplomes', sla=7, fields=[
-        F('diplome', 'Diplôme', 'select', options=['Licence', 'Licence professionnelle', 'Master 1', 'Master 2', 'DUT / BUT'], required=True, default='Licence'),
+    'reussite': dict(label='Attestation de réussite', service='diplomes', sla=7, signature=True, fields=[
+        F('diplome', 'Diplôme', 'select', options=['Diplôme d’Ingénieur d’État', 'Validation des Années Préparatoires Intégrées (API)', 'Master Informatique et Mathématiques pour la Science des Données'], required=True, default='Diplôme d’Ingénieur d’État'),
         F('annee', 'Année d’obtention', 'select', options=ANNEES, required=True, default=ANNEES[1]),
-        F('parcours', 'Mention / parcours', 'text', required=True),
+        F('parcours', 'Filière / spécialité', 'text', required=True),
         F('parchemin', 'Demander aussi le parchemin du diplôme', 'switch', default=False),
         F('piece', 'Pièce d’identité (recto/verso)', 'file', required=True, show=lambda d: bool(d.get('parchemin'))),
+        F('signature_electronique', 'Demander la signature électronique', 'switch', default=True, help='Document signé électroniquement par la direction (cachet, date, code de vérification) et téléchargeable en PDF. Sans cette option : signature manuscrite et cachet.'),
     ]),
-    'convention': dict(label='Convention de stage', service='stages', sla=5, fields=[
+    'convention': dict(label='Convention de stage', service='stages', sla=5, signature=True, fields=[
+        F('type_stage', 'Type de stage', 'select', options=documents.STAGE_TYPES, required=True, default='Stage d’ingénieur adjoint'),
         F('organisme', 'Organisme d’accueil', 'text', required=True),
+        F('adresse_org', 'Adresse de l’organisme', 'text', required=True),
+        F('tel_org', 'Téléphone de l’organisme', 'text', required=False),
+        F('representant', 'Représenté par', 'text', required=False),
+        F('fonction_rep', 'Fonction du représentant', 'text', required=False),
         F('tuteur', 'Tuteur en entreprise', 'text', required=True),
         F('tuteur_email', 'E-mail du tuteur', 'email', required=True),
+        F('encadrant', 'Encadrant pédagogique (ENSA)', 'text', required=False),
+        F('theme', 'Thème du stage', 'text', required=False),
         F('debut', 'Date de début', 'date', required=True),
         F('fin', 'Date de fin', 'date', required=True),
         F('etranger', 'Stage à l’étranger', 'switch', default=False),
         F('pays', 'Pays', 'text', required=True, show=lambda d: bool(d.get('etranger'))),
         F('assurance', 'Attestation d’assurance rapatriement', 'file', required=True, show=lambda d: bool(d.get('etranger'))),
+        F('signature_electronique', 'Demander la signature électronique', 'switch', default=True, help='Document signé électroniquement par la direction (cachet, date, code de vérification) et téléchargeable en PDF. Sans cette option : signature manuscrite et cachet.'),
+    ]),
+    'recommandation': dict(label='Recommandation de stage', service='stages', sla=2, signature=True, fields=[
+        F('civilite_dest', 'Destinataire', 'radio', options=['Monsieur', 'Madame'], required=True, default='Monsieur'),
+        F('fonction_dest', 'Fonction du destinataire', 'text', required=True),
+        F('organisme', 'Organisme d’accueil', 'text', required=True),
+        F('ville', 'Ville', 'text', required=True),
+        F('type_stage', 'Type de stage', 'select', options=documents.STAGE_TYPES, required=True, default='Stage d’ingénieur adjoint'),
+        F('debut', 'Date de début', 'date', required=True),
+        F('fin', 'Date de fin', 'date', required=True),
+        F('signature_electronique', 'Demander la signature électronique', 'switch', default=True, help='Document signé électroniquement par la direction (cachet, date, code de vérification) et téléchargeable en PDF. Sans cette option : signature manuscrite et cachet.'),
     ]),
     'carte': dict(label='Duplicata de carte étudiante', service='accueil', sla=3, fields=[
         F('raison', 'Raison', 'radio', options=['Perte', 'Vol', 'Carte abîmée'], required=True, default='Perte'),
@@ -99,14 +123,30 @@ TYPES = {
         F('photo', 'Nouvelle photo d’identité', 'file', required=False),
     ]),
 }
-OPEN = ('soumise', 'en_cours', 'info_requise')
+OPEN = ('soumise', 'en_cours', 'info_requise', 'a_signer')
 CLOSED = ('prete', 'refusee')
 # Transitions proposées par le back-office (file-traitement.html).
+# Un document officiel (TYPES[...]['signature']) passe obligatoirement par « a_signer » :
+# la signature électronique est apposée au passage a_signer → prete.
 TRANSITIONS = {
     'soumise': {'en_cours', 'info_requise', 'refusee'},
-    'en_cours': {'prete', 'info_requise', 'refusee'},
+    'en_cours': {'prete', 'a_signer', 'info_requise', 'refusee'},
     'info_requise': {'en_cours', 'refusee'},
+    'a_signer': {'prete', 'en_cours', 'refusee'},
 }
+SIGNED_NOTE = 'Document signé électroniquement'
+
+
+def needs_signature(type_id, data):
+    """La demande passe-t-elle par la signature électronique ? (option choisie par l'étudiant)"""
+    if isinstance(data, str):
+        data = json.loads(data or '{}')
+    if not TYPES.get(type_id, {}).get('signature'):
+        return False
+    if 'signature_electronique' in data:
+        return bool(data['signature_electronique'])
+    # Demandes antérieures à l'option : signature électronique sauf attestation papier.
+    return data.get('format') != 'Papier'
 EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 NAME_RE = re.compile(r'^[^<>&"\'\x00-\x1f]{2,80}$')
 
@@ -176,7 +216,8 @@ CREATE TABLE IF NOT EXISTS users (
   password TEXT,
   active INTEGER NOT NULL DEFAULT 1,
   prefs TEXT NOT NULL DEFAULT '{"email":true,"sms":false,"push":true}',
-  profile TEXT
+  profile TEXT,
+  etat_civil TEXT
 );
 CREATE TABLE IF NOT EXISTS requests (
   id TEXT PRIMARY KEY,
@@ -188,7 +229,8 @@ CREATE TABLE IF NOT EXISTS requests (
   status TEXT NOT NULL,
   agent_id INTEGER REFERENCES users(id),
   closed_at INTEGER,
-  last_reminder_at INTEGER
+  last_reminder_at INTEGER,
+  signature TEXT
 );
 CREATE INDEX IF NOT EXISTS requests_student ON requests(student_id);
 CREATE TABLE IF NOT EXISTS history (
@@ -245,6 +287,11 @@ def db():
         _conn.execute('PRAGMA foreign_keys = ON')
         _conn.execute('PRAGMA journal_mode = WAL')
         _conn.executescript(SCHEMA)
+        cols = {row[1] for row in _conn.execute('PRAGMA table_info(users)')}
+        if 'etat_civil' not in cols:  # base créée avant l'ajout des documents
+            _conn.execute('ALTER TABLE users ADD COLUMN etat_civil TEXT')
+        if 'signature' not in {row[1] for row in _conn.execute('PRAGMA table_info(requests)')}:  # base antérieure à la signature électronique
+            _conn.execute('ALTER TABLE requests ADD COLUMN signature TEXT')
     return _conn
 
 
@@ -271,6 +318,47 @@ def meta_set(c, key, value):
     c.execute('INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', (key, str(value)))
 
 
+# ── Signature électronique ─────────────────────────────────────────────────
+def sign_request(c, r, at, applied_by):
+    """Appose la signature électronique de l'administration sur une demande (ligne requests).
+
+    Le code de vérification est un HMAC-SHA256 (clé propre à l'installation) du contenu
+    signé : référence, type, données saisies, étudiant, signataire et horodatage. Toute
+    modification ultérieure de la demande invalide la signature (voir verify_signature)."""
+    key = meta_get('sign_key')
+    if not key:
+        key = secrets.token_hex(32)
+        meta_set(c, 'sign_key', key)
+    mention, qualite, nom = documents.SIGNATAIRE
+    sig = {'name': nom, 'title': qualite, 'mention': mention, 'at': at, 'by': applied_by}
+    sig['code'] = signature_code(key, r, sig)
+    c.execute('UPDATE requests SET signature = ? WHERE id = ?', (json.dumps(sig, ensure_ascii=False), r['id']))
+    return sig
+
+
+def signature_code(key, r, sig):
+    msg = '|'.join([r['id'], r['type'], r['data'], str(r['student_id']), sig['name'], str(sig['at'])])
+    digest = hmac.new(bytes.fromhex(key), msg.encode(), hashlib.sha256).hexdigest().upper()[:20]
+    return '-'.join(digest[k:k + 4] for k in range(0, 20, 4))
+
+
+def verify_signature(r):
+    """Signature présente et intègre pour cette demande ? (dict de la signature, sinon None)"""
+    if not r['signature']:
+        return None
+    sig = json.loads(r['signature'])
+    key = meta_get('sign_key')
+    return sig if key and hmac.compare_digest(sig.get('code', ''), signature_code(key, r, sig)) else None
+
+
+def backfill_signatures():
+    """Demandes déjà prêtes avant l'introduction de la signature : signées à leur date de clôture."""
+    with tx() as c:
+        for r in c.execute("SELECT * FROM requests WHERE status = 'prete' AND signature IS NULL").fetchall():
+            if needs_signature(r['type'], r['data']):
+                sign_request(c, r, r['closed_at'] or now_ms(), 'Reprise des données')
+
+
 class ApiError(Exception):
     def __init__(self, status, message):
         super().__init__(message)
@@ -279,16 +367,37 @@ class ApiError(Exception):
 
 
 # ── Comptes et démonstration ───────────────────────────────────────────────
-DEMO_STUDENT = dict(email='ines.benali@etu.universite.fr', name='Inès Benali', student_no='E21400187', programme='Licence 3 Économie-Gestion')
-DEMO_STUDENT_2 = dict(email='yanis.martin@etu.universite.fr', name='Yanis Martin', student_no='E21400542', programme='Licence 2 Psychologie')
+# Domaines : étudiants @usms.ac.ma, personnel @usms.ma (USMS — ENSA Khouribga).
+STUDENT_DOMAIN = 'usms.ac.ma'
+DEMO_STUDENT = dict(email='salma.benali@usms.ac.ma', name='Salma Benali', student_no='R130418726', programme='Génie Informatique — 3e année',
+                    etat_civil=dict(civilite='Mademoiselle', prenom='Salma', nom='Benali', cin='BE912345', naissance='2003-04-12', lieu='Khouribga'))
+DEMO_STUDENT_2 = dict(email='youssef.alaoui@usms.ac.ma', name='Youssef Alaoui', student_no='R142067315', programme='Informatique et Ingénierie des Données — 2e année',
+                      etat_civil=dict(civilite='Monsieur', prenom='Youssef', nom='Alaoui', cin='Q345678', naissance='2004-09-30', lieu='Beni Mellal'))
 DEMO_AGENTS = [
-    dict(email='samira.haddad@universite.fr', name='Samira Haddad', service='centrale'),
-    dict(email='julien.durand@universite.fr', name='Julien Durand', service='composante'),
-    dict(email='claire.lefevre@universite.fr', name='Claire Lefèvre', service='diplomes'),
-    dict(email='moussa.ndiaye@universite.fr', name='Moussa Ndiaye', service='stages'),
+    dict(email='samira.haddad@usms.ma', name='Samira Haddad', service='centrale'),
+    dict(email='karim.bennani@usms.ma', name='Karim Bennani', service='composante'),
+    dict(email='nadia.tazi@usms.ma', name='Nadia Tazi', service='diplomes'),
+    dict(email='hamid.ouazzani@usms.ma', name='Hamid Ouazzani', service='stages'),
 ]
-STUDENTS = ['Léa Dubois', 'Omar El Idrissi', 'Chloé Bernard', 'Hugo Petit', 'Aya Benjelloun', 'Lucas Moreau', 'Sarah Cohen', 'Nathan Girard', 'Fatou Diallo', 'Emma Roux', 'Karim Mansouri', 'Manon Fournier', 'Théo Lambert', 'Zoé Garnier', 'Rayan Haddou', 'Camille Faure', 'Adam Chevalier']
-PROGRAMMES = ['Licence 1 Droit', 'Licence 2 Psychologie', 'Licence 3 Économie-Gestion', 'Master 1 Finance', 'Master 2 Data Science', 'BUT GEA 2']
+# (prénom, nom, civilité) des étudiants des données d'exemple.
+STUDENTS = [('Imane', 'El Idrissi', 'F'), ('Omar', 'Bouzidi', 'M'), ('Hiba', 'Chraibi', 'F'), ('Anas', 'Lahlou', 'M'), ('Aya', 'Benjelloun', 'F'),
+            ('Mehdi', 'Amrani', 'M'), ('Khadija', 'Ait Taleb', 'F'), ('Yassine', 'Berrada', 'M'), ('Aminata', 'Diallo', 'F'), ('Oumaima', 'Fassi', 'F'),
+            ('Karim', 'Mansouri', 'M'), ('Meryem', 'Bakkali', 'F'), ('Hamza', 'Naciri', 'M'), ('Zineb', 'Kettani', 'F'), ('Rayan', 'Haddou', 'M'),
+            ('Ilyas', 'Ouahbi', 'M'), ('Fatima Zahra', 'Rami', 'F')]
+VILLES = ['Khouribga', 'Casablanca', 'Rabat', 'Beni Mellal', 'El Jadida', 'Marrakech', 'Fès', 'Settat', 'Oued Zem', 'Agadir']
+# Formation ENSA Khouribga : 2 années préparatoires intégrées (API) + 3 années de cycle ingénieur (S5–S10), et un Master.
+FILIERES = [
+    'Génie Informatique',
+    'Informatique et Ingénierie des Données',
+    'Génie Électrique',
+    'Ingénierie des Réseaux Intelligents et Cybersécurité',
+    'Génie des Procédés, de l’Énergie et de l’Environnement',
+    'Management et Gouvernance des Systèmes d’Information',
+    'Génie Industriel',
+]
+PROGRAMMES = (['Années Préparatoires Intégrées — API 1', 'Années Préparatoires Intégrées — API 2']
+              + [f'{f} — {n}{"re" if n == 1 else "e"} année' for f in FILIERES for n in (1, 2, 3)]
+              + ['Master Informatique et Mathématiques pour la Science des Données — 1re année'])
 
 
 def slug(name):
@@ -296,15 +405,16 @@ def slug(name):
     return re.sub(r'[^a-z]+', '.', name.translate(table).lower()).strip('.')
 
 
-def upsert_user(c, email, name, role, password=None, student_no=None, programme=None, service=None):
+def upsert_user(c, email, name, role, password=None, student_no=None, programme=None, service=None, etat_civil=None):
     row = c.execute('SELECT id FROM users WHERE email = ?', (email,)).fetchone()
     pw = hash_password(password) if password else None
+    civil = json.dumps(etat_civil, ensure_ascii=False) if etat_civil else None
     if row:
-        c.execute('UPDATE users SET name=?, role=?, student_no=?, programme=?, service=?, password=COALESCE(?, password), active=1 WHERE id=?',
-                  (name, role, student_no, programme, service, pw, row['id']))
+        c.execute('UPDATE users SET name=?, role=?, student_no=?, programme=?, service=?, password=COALESCE(?, password), etat_civil=COALESCE(?, etat_civil), active=1 WHERE id=?',
+                  (name, role, student_no, programme, service, pw, civil, row['id']))
         return row['id']
-    return c.execute('INSERT INTO users(email, name, role, student_no, programme, service, password) VALUES(?,?,?,?,?,?,?)',
-                     (email, name, role, student_no, programme, service, pw)).lastrowid
+    return c.execute('INSERT INTO users(email, name, role, student_no, programme, service, password, etat_civil) VALUES(?,?,?,?,?,?,?,?)',
+                     (email, name, role, student_no, programme, service, pw, civil)).lastrowid
 
 
 def create_demo_accounts(c):
@@ -312,13 +422,17 @@ def create_demo_accounts(c):
     lines = []
     for spec, role in [(DEMO_STUDENT, 'etudiant'), (DEMO_STUDENT_2, 'etudiant')] + [(a, 'agent') for a in DEMO_AGENTS]:
         pw = secrets.token_urlsafe(9)
-        upsert_user(c, spec['email'], spec['name'], role, pw, spec.get('student_no'), spec.get('programme'), spec.get('service'))
+        upsert_user(c, spec['email'], spec['name'], role, pw, spec.get('student_no'), spec.get('programme'), spec.get('service'), spec.get('etat_civil'))
         lines.append(f"{'Étudiant·e' if role == 'etudiant' else 'Agent':12} {spec['email']:34} {pw}")
     r = random.Random(7)
-    for name in STUDENTS:
+    for prenom, nom, sexe in STUDENTS:
         # Étudiants des données d'exemple : pas de mot de passe, connexion impossible.
-        upsert_user(c, slug(name) + '@etu.universite.fr', name, 'etudiant', None,
-                    'E2' + str(10_000_000 + r.randrange(90_000_000)), r.choice(PROGRAMMES))
+        name = f'{prenom} {nom}'
+        civil = dict(civilite='Monsieur' if sexe == 'M' else 'Mademoiselle', prenom=prenom, nom=nom,
+                     cin=r.choice('ABCDEFGHJKLMQRSTUWX') + str(100_000 + r.randrange(900_000)),
+                     naissance=f'{r.randint(2001, 2007)}-{r.randint(1, 12):02d}-{r.randint(1, 28):02d}', lieu=r.choice(VILLES))
+        upsert_user(c, slug(name) + '@' + STUDENT_DOMAIN, name, 'etudiant', None,
+                    'R1' + str(10_000_000 + r.randrange(90_000_000)), r.choice(PROGRAMMES), etat_civil=civil)
     return lines
 
 
@@ -333,7 +447,7 @@ def seed_requests(c):
     agent_names = [a['name'] for a in DEMO_AGENTS if a['name'] in agents] or list(agents)
     others = [dict(row) for row in c.execute("SELECT id, name FROM users WHERE role='etudiant' AND password IS NULL")]
     seq = 300
-    weights = [('attestation', .32), ('releve', .24), ('convention', .18), ('reussite', .14), ('carte', .12)]
+    weights = [('attestation', .30), ('releve', .22), ('convention', .16), ('recommandation', .10), ('reussite', .12), ('carte', .10)]
 
     def pick_type():
         x, acc = r.random(), 0
@@ -345,13 +459,20 @@ def seed_requests(c):
 
     def demo_data(tid):
         d = defaults_for(tid)
+        if 'signature_electronique' in d and r.random() < .25:
+            d['signature_electronique'] = False
         if tid == 'releve':
-            d['semestres'] = ['S3', 'S4'] if r.random() > .5 else ['S5']
+            d['semestres'] = ['S5', 'S6'] if r.random() > .5 else ['S7']
         if tid == 'reussite':
-            d['parcours'] = 'Économie-Gestion, parcours Finance'
-        if tid == 'convention':
-            d.update(organisme=r.choice(['Crédit Agricole', 'Decathlon', 'Mairie de Lyon', 'Capgemini', 'Clinique du Parc']), tuteur='M. Leroy',
-                     tuteur_email='tuteur@organisme.fr', debut='2027-02-01', fin='2027-06-30')
+            d['parcours'] = r.choice(FILIERES)
+        if tid in ('convention', 'recommandation'):
+            org, ville = r.choice([('OCP Group', 'Khouribga'), ('Capgemini Maroc', 'Casablanca'), ('CGI Maroc', 'Rabat'), ('Maroc Telecom', 'Rabat'),
+                                   ('ONEE', 'Casablanca'), ('Inwi', 'Casablanca'), ('Lydec', 'Casablanca')])
+            d.update(organisme=org, debut='2027-07-01', fin='2027-08-31')
+            if tid == 'convention':
+                d.update(adresse_org=f'{ville}, Maroc', tuteur='M. Berrada', tuteur_email='tuteur@organisme.ma')
+            else:
+                d.update(fonction_dest='Directeur des Ressources Humaines', ville=ville)
         return d
 
     def insert(tid, student, data, created, status, agent, closed, hist):
@@ -362,8 +483,18 @@ def seed_requests(c):
                   (rid, tid, TYPES[tid]['service'], student['id'], json.dumps(data, ensure_ascii=False), created, status, agents.get(agent), closed))
         hist = [('soumise', 0, created, student['name'], '')] + \
                [(None, 1, created + 60000, 'Flux automatique', f"Acheminée vers {SERVICES[TYPES[tid]['service']]} · délai cible {sla_of(tid, data)} j ouvrés")] + hist
+        if needs_signature(tid, data):  # documents officiels : passage par la signature avant « prête »
+            out = []
+            for h in hist:
+                if h[0] == 'prete':
+                    out.append(('a_signer', 0, h[2] - 2 * 3_600_000, h[3], ''))
+                    h = (h[0], h[1], h[2], h[3], (h[4] + ' ' if h[4] else '') + SIGNED_NOTE + '.')
+                out.append(h)
+            hist = out
         for st, auto, at, by, note in hist:
             c.execute('INSERT INTO history(request_id, status, auto, at, by_name, by_id, note) VALUES(?,?,?,?,?,?,?)', (rid, st, auto, at, by, agents.get(by), note))
+        if status == 'prete' and needs_signature(tid, data):
+            sign_request(c, c.execute('SELECT * FROM requests WHERE id = ?', (rid,)).fetchone(), closed, agent)
         return rid
 
     for _ in range(64):
@@ -394,6 +525,9 @@ def seed_requests(c):
             if x < .18:
                 status = 'info_requise'
                 hist.append(('info_requise', 0, take_at + 5 * 3_600_000, agent, 'Merci de joindre la pièce justificative demandée.'))
+            elif x < .30 and needs_signature(tid, data):
+                status = 'a_signer'
+                hist.append(('a_signer', 0, take_at + 20 * 3_600_000, agent, ''))
             elif x < .45:
                 status = 'prete'
                 closed = min(now - 3_600_000, add_business_days(created, max(1, round(sla * (.5 + r.random())))))
@@ -428,18 +562,19 @@ def seed_requests(c):
         rid = insert(tid, dict(me), data, created, status, agent, closed, hist)
         return rid, created, hist
 
-    a, ac, ah = mine('attestation', 9, [('en_cours', 20, 'Samira Haddad'), ('prete', 26, 'Samira Haddad', 'Votre attestation signée est disponible en téléchargement.')], {'motif': 'CAF / logement'})
-    b, bc, bh = mine('reussite', 21, [('en_cours', 30, 'Claire Lefèvre'), ('refusee', 52, 'Claire Lefèvre', 'Les résultats de la Licence 3 ne sont pas encore délibérés. Vous pourrez redéposer la demande après le jury du 2 juillet.')], {'diplome': 'Licence', 'parcours': 'Économie-Gestion'})
-    cc_, ccc, chh = mine('releve', 4, [('en_cours', 22, 'Julien Durand'), ('info_requise', 30, 'Julien Durand', 'Souhaitez-vous le relevé de la session 1 ou celui intégrant le rattrapage du S5 ? Merci de préciser.')], {'semestres': ['S5'], 'annee': ANNEES[1]})
-    d, dc, dh = mine('convention', 2, [('en_cours', 18, 'Moussa Ndiaye')], {'organisme': 'Banque Populaire Auvergne-Rhône-Alpes', 'tuteur': 'Mme Garcia', 'tuteur_email': 'l.garcia@bpaura.fr', 'debut': '2027-01-11', 'fin': '2027-04-30'})
+    a, ac, ah = mine('attestation', 9, [('en_cours', 20, 'Samira Haddad'), ('prete', 26, 'Samira Haddad', 'Votre attestation signée est disponible en téléchargement.')], {'motif': 'Bourse (Minhaty)'})
+    b, bc, bh = mine('reussite', 21, [('en_cours', 30, 'Nadia Tazi'), ('refusee', 52, 'Nadia Tazi', 'Les délibérations du jury de fin de cycle ingénieur ne sont pas encore prononcées. Vous pourrez redéposer la demande après le jury de juillet.')], {'diplome': 'Diplôme d’Ingénieur d’État', 'parcours': 'Génie Informatique'})
+    cc_, ccc, chh = mine('releve', 4, [('en_cours', 22, 'Karim Bennani'), ('info_requise', 30, 'Karim Bennani', 'Souhaitez-vous le relevé de la session normale ou celui intégrant le rattrapage du S7 ? Merci de préciser.')], {'semestres': ['S7'], 'annee': ANNEES[1]})
+    d, dc, dh = mine('convention', 2, [('en_cours', 18, 'Hamid Ouazzani'), ('a_signer', 30, 'Hamid Ouazzani')], {'organisme': 'OCP Group — site de Khouribga', 'adresse_org': 'Avenue Hassan II - Khouribga Maroc', 'tel_org': '0523 491 515', 'tuteur': 'Mme Chraibi', 'tuteur_email': 'l.chraibi@ocpgroup.ma', 'encadrant': 'Pr. Hamza Khalfi', 'theme': 'Tableau de bord de suivi de la production', 'debut': '2027-01-11', 'fin': '2027-04-30'})
     notif(b, bc + 60000, 'soumise', 'Demande reçue', 'Votre demande d’attestation de réussite a été transmise au Bureau des diplômes.', True)
     notif(b, bh[-1][2], 'refusee', 'Demande refusée', 'Attestation de réussite : ' + bh[-1][4], True)
-    notif(a, ac + 60000, 'soumise', 'Demande reçue', 'Votre demande d’attestation de scolarité a été transmise à la Scolarité centrale.', True)
+    notif(a, ac + 60000, 'soumise', 'Demande reçue', 'Votre demande d’attestation de scolarité a été transmise au Service de la scolarité.', True)
     notif(a, ah[-1][2], 'prete', 'Document prêt', 'Votre attestation de scolarité est disponible en téléchargement.', True)
-    notif(cc_, ccc + 60000, 'soumise', 'Demande reçue', 'Votre demande de relevé de notes a été transmise à la Scolarité de la composante.', True)
+    notif(cc_, ccc + 60000, 'soumise', 'Demande reçue', 'Votre demande de relevé de notes a été transmise au Service des examens.', True)
     notif(cc_, chh[-1][2], 'info_requise', 'Information complémentaire requise', 'Relevé de notes : ' + chh[-1][4], False)
-    notif(d, dc + 60000, 'soumise', 'Demande reçue', 'Votre convention de stage a été transmise au Bureau des stages.', True)
-    notif(d, dh[-1][2], 'en_cours', 'Prise en charge', 'Moussa Ndiaye (Bureau des stages) traite votre convention de stage.', False)
+    notif(d, dc + 60000, 'soumise', 'Demande reçue', 'Votre convention de stage a été transmise au Centre de carrière – stages.', True)
+    notif(d, dh[0][2], 'en_cours', 'Prise en charge', 'Hamid Ouazzani (Centre de carrière – stages) traite votre convention de stage.', True)
+    notif(d, dh[-1][2], 'a_signer', 'En attente de signature', 'Convention de stage : document établi, en attente de la signature électronique de la direction.', False)
     meta_set(c, 'seq', seq)
 
 
@@ -494,8 +629,14 @@ def serialize_requests(where, params, viewer_role):
             'data': json.loads(r['data']), 'createdAt': r['created_at'], 'status': r['status'],
             'agent': r['a_name'], 'closedAt': r['closed_at'], 'lastReminderAt': r['last_reminder_at'],
             'history': hist.get(r['id'], []), 'files': files.get(r['id'], []),
+            'needsSignature': needs_signature(r['type'], r['data']), 'signature': public_signature(r),
         })
     return out
+
+
+def public_signature(r):
+    sig = verify_signature(r) if r['status'] == 'prete' else None
+    return {k: sig[k] for k in ('name', 'title', 'at', 'code')} if sig else None
 
 
 def state_for(user):
@@ -505,7 +646,8 @@ def state_for(user):
     if user['role'] == 'etudiant':
         prefs = json.loads(user['prefs'])
         base.update(
-            me={'id': user['student_no'], 'name': user['name'], 'initials': initials(user['name']), 'programme': user['programme'] or '', 'email': user['email']},
+            me={'id': user['student_no'], 'name': user['name'], 'initials': initials(user['name']), 'programme': user['programme'] or '', 'email': user['email'],
+                'civil': json.loads(user['etat_civil']) if user['etat_civil'] else {}},
             requests=serialize_requests('r.student_id = ?', (user['id'],), 'etudiant'),
             notifications=[{'id': n['id'], 'reqId': n['request_id'], 'at': n['at'], 'kind': n['kind'], 'title': n['title'], 'body': n['body'], 'read': bool(n['read'])}
                            for n in c.execute('SELECT * FROM notifications WHERE recipient_id = ? ORDER BY at', (user['id'],))],
@@ -676,15 +818,26 @@ def transition(user, rid, payload):
             raise ApiError(409, 'Ce changement de statut n’est pas possible depuis « ' + r['status'] + ' ».')
         if status in ('info_requise', 'refusee') and not note:
             raise ApiError(400, 'Un message est obligatoire.')
+        esign = needs_signature(r['type'], r['data'])
+        if status == 'prete' and r['status'] == 'en_cours' and esign:
+            raise ApiError(409, 'Ce document doit d’abord être envoyé à la signature électronique.')
+        if status == 'a_signer' and not esign:
+            raise ApiError(409, 'La signature électronique n’a pas été demandée pour cette demande.')
         now = now_ms()
         agent_id = r['agent_id'] or user['id']
         agent_name = r['a_name'] or user['name']
         closed = now if status in CLOSED else None
         c.execute('UPDATE requests SET status=?, agent_id=?, closed_at=? WHERE id=?', (status, agent_id, closed, rid))
+        if status == 'prete' and esign:
+            sig = sign_request(c, r, now, user['name'])
+            note = (note + ' ' if note else '') + f'{SIGNED_NOTE} par {sig["name"]} · code {sig["code"]}.'
+        elif r['status'] == 'a_signer' and status == 'en_cours' and not note:
+            note = 'Renvoyée en traitement avant signature.'
         add_history(c, rid, status, now, user['name'], user['id'], note)
         label = TYPES[r['type']]['label']
         title, body = {
             'en_cours': ('Prise en charge', f'{agent_name} ({SERVICES[r["service"]]}) traite votre demande : {label.lower()}.'),
+            'a_signer': ('En attente de signature', f'{label} : document établi, en attente de la signature électronique de la direction.'),
             'info_requise': ('Information complémentaire requise', f'{label} : {note}'),
             'prete': ('Document prêt', f'{label} disponible. {note}'.strip()),
             'refusee': ('Demande refusée', f'{label} : {note}'),
@@ -795,7 +948,9 @@ def throttled(key):
 PUBLIC_PAGES = {'index.html', 'connexion.html'}
 STUDENT_PAGES = {'nouvelle-demande.html', 'mes-demandes.html', 'notifications.html', 'profil.html'}
 AGENT_PAGES = {'file-traitement.html', 'tableau-de-bord.html', 'statistiques.html'}
-ASSETS = {'assets/portail.css', 'assets/portail.js', 'assets/logo-ensa-khouribga.png', 'assets/ensa-batiment.jpg'}
+ASSETS = {'assets/portail.css', 'assets/portail.js', 'assets/logo-ensa-khouribga.png', 'assets/ensa-batiment.jpg',
+          'assets/doc-entete.png', 'assets/doc-pied.png', 'assets/doc-logo-ensa.png',
+          'assets/vendor/jspdf.umd.min.js', 'assets/vendor/html2canvas.min.js'}
 
 
 def parse_multipart(content_type, body):
@@ -955,6 +1110,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if method == 'GET' and m:
             return self.download(user, m.group(1))
 
+        m = re.fullmatch(r'demandes/([A-Z0-9\-]{1,30})/document', route)
+        if method == 'GET' and m:
+            return self.document(user, m.group(1))
+
         if method != 'POST':
             raise ApiError(404, 'Introuvable.')
         payload, files = self.read_body()
@@ -988,6 +1147,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise ApiError(403 if route in ('demandes', 'moi') else 404, 'Action non autorisée.')
         fresh = db().execute('SELECT * FROM users WHERE id = ?', (user['id'],)).fetchone()
         self.json(200, {'result': result, 'state': state_for(fresh)})
+
+    def document(self, user, rid):
+        """Document officiel (HTML A4 imprimable) : agent à tout moment (aperçu), étudiant une fois la demande prête."""
+        r = db().execute('SELECT * FROM requests WHERE id = ?', (rid,)).fetchone()
+        if not r or (user['role'] != 'agent' and r['student_id'] != user['id']):
+            raise ApiError(404, 'Demande introuvable.')
+        data = json.loads(r['data'])
+        if r['type'] not in documents.DOC_TYPES:
+            raise ApiError(404, 'Aucun document généré pour ce type de demande.')
+        if user['role'] != 'agent' and (r['status'] != 'prete' or not documents.has_document(r['type'], data)):
+            raise ApiError(403, 'Le document n’est pas encore disponible.')
+        student = db().execute('SELECT * FROM users WHERE id = ?', (r['student_id'],)).fetchone()
+        req = {'id': r['id'], 'type': r['type'], 'data': data, 'status': r['status'], 'closed_at': r['closed_at'],
+               'signature': verify_signature(r) if r['status'] == 'prete' else None}
+        body = documents.render(req, student, draft=r['status'] != 'prete').encode()
+        self.send(200, body, 'text/html; charset=utf-8', headers={
+            'Cache-Control': 'no-store',
+            'Content-Security-Policy': "default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"})
 
     def download(self, user, fid):
         f = db().execute('SELECT f.*, r.student_id FROM files f JOIN requests r ON r.id = f.request_id WHERE f.id = ?', (fid,)).fetchone()
@@ -1048,6 +1225,8 @@ def main(argv=None):
     a.add_argument('--role', choices=['etudiant', 'agent'], required=True)
     a.add_argument('--numero', help='numéro étudiant'); a.add_argument('--formation')
     a.add_argument('--service', choices=list(SERVICES))
+    a.add_argument('--civilite', choices=['Monsieur', 'Madame', 'Mademoiselle']); a.add_argument('--prenom'); a.add_argument('--nom-famille')
+    a.add_argument('--cin', help='numéro de la carte d’identité nationale'); a.add_argument('--naissance', help='AAAA-MM-JJ'); a.add_argument('--lieu', help='lieu de naissance')
     m = sub.add_parser('mot-de-passe', help='définir un nouveau mot de passe')
     m.add_argument('--email', required=True)
     d = sub.add_parser('desactiver', help='désactiver un compte et fermer ses sessions')
@@ -1073,8 +1252,10 @@ def main(argv=None):
             sys.exit('Mot de passe trop court ou confirmation différente.')
         with tx() as c:
             if args.cmd == 'compte':
+                civil = {k: v for k, v in dict(civilite=args.civilite, prenom=args.prenom, nom=args.nom_famille, cin=args.cin,
+                                               naissance=args.naissance, lieu=args.lieu).items() if v} if args.role == 'etudiant' else None
                 upsert_user(c, args.email.lower(), args.nom, args.role, pw, args.numero if args.role == 'etudiant' else None,
-                            args.formation, args.service if args.role == 'agent' else None)
+                            args.formation, args.service if args.role == 'agent' else None, civil or None)
             else:
                 row = c.execute('SELECT id FROM users WHERE email = ?', (args.email,)).fetchone()
                 if not row:
@@ -1100,6 +1281,7 @@ def main(argv=None):
         return
 
     lines = initialise(demo=not args.sans_demo)
+    backfill_signatures()
     if lines:
         print(f'Premier démarrage — comptes de démonstration (aussi dans {DATA_DIR / "comptes-demo.txt"}) :')
         print('\n'.join('  ' + l for l in lines))

@@ -28,7 +28,7 @@
   .scr:hover .go { color: var(--accent); }
   .grp { margin-bottom: var(--space-8); }
   .grp > .row-between { margin-bottom: var(--space-3); }
-  .flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; counter-reset: s; }
+  .flow { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; counter-reset: s; }
   .flow > div { position: relative; padding: var(--space-5) var(--space-5) var(--space-5) 0; }
   .flow > div::before { counter-increment: s; content: counter(s, decimal-leading-zero); display: block; font-family: var(--font-display); font-size: 15px; color: var(--meta); margin-bottom: var(--space-2); }
   .flow > div::after { content: ""; position: absolute; top: 33px; left: 34px; right: 12px; height: 1px; background: var(--ring-warm); }
@@ -107,10 +107,27 @@
   .hero .entry .btn { grid-column: 1 / -1; grid-row: 3; margin-top: 6px; }
   @media (prefers-reduced-motion: reduce) { .hero .entry, .hero .entry::after, .hero .entry .btn svg { transition: none; } .hero .entry:hover { transform: none; } }
   @media (max-width: 600px) { .wrap-x { padding: 0 var(--container-gutter-phone); } }
+  /* Cartes d’écrans : bande qui défile horizontalement en continu */
+  .marquee { position: relative; overflow: hidden; padding: 8px 0 14px;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
+            mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); }
+  .marquee-track { display: flex; gap: var(--space-4); width: max-content; animation: marquee 38s linear infinite; }
+  .marquee.reverse .marquee-track { animation-direction: reverse; animation-duration: 32s; }
+  .marquee:hover .marquee-track, .marquee:focus-within .marquee-track { animation-play-state: paused; }
+  .marquee .scr { flex: 0 0 360px; transition: box-shadow var(--motion-fast) var(--ease-standard), transform .3s cubic-bezier(.2,.8,.2,1); }
+  .marquee .scr:hover { transform: translateY(-4px); }
+  /* le décalage inclut l’espacement pour que la boucle tombe pile */
+  @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(calc(-50% - var(--space-4) / 2)); } }
+  @media (max-width: 600px) { .marquee .scr { flex-basis: 280px; } }
+  @media (prefers-reduced-motion: reduce) {
+    .marquee { overflow-x: auto; -webkit-mask-image: none; mask-image: none; }
+    .marquee-track { animation: none; }
+    .marquee-track > [aria-hidden="true"] { display: none; }
+  }
 </style>
 </head>
 <body>
-<header class="s-top"><div class="s-top-inner"><a class="brand brand-scroll" href="index.html" aria-label="Portail Scolarité — accueil" tabindex="-1"><img class="brand-logo-img" src="assets/logo-ensa-khouribga.png" alt="ENSA Khouribga"></a><nav class="s-nav" aria-label="Navigation principale"><a href="index.html" aria-current="page">Accueil</a><a href="#workflow">Fonctionnement</a><a href="connexion.html">Connexion</a></nav></div></header>
+<header class="s-top"><div class="s-top-inner"><a class="brand brand-scroll" href="index.html" aria-label="Portail Scolarité — accueil" tabindex="-1"><img class="brand-logo-img" src="assets/logo-ensa-khouribga.png" alt="ENSA Khouribga"></a><nav class="s-nav" aria-label="Navigation principale"><a href="index.html" aria-current="page">Accueil</a><a href="connexion.html">Connexion</a></nav></div></header>
 <script>(function () { var h = document.querySelector(".s-top"); function f() { var s = window.scrollY > 10; h.classList.toggle("is-scrolled", s); var b = h.querySelector(".brand-scroll"); if (b) b.tabIndex = s ? 0 : -1; } f(); window.addEventListener("scroll", f, { passive: true }); })();</script>
 
 <main>
@@ -136,35 +153,49 @@
     <section class="sec" data-od-id="screens">
       <div class="grp">
         <div class="row-between"><h2 style="font-size:24px">Espace étudiant</h2><span class="meta">Responsive · pensé d’abord pour le mobile</span></div>
-        <div class="screens two">
+        <div class="marquee"><div class="marquee-track">
           <a class="scr" href="nouvelle-demande.html" data-od-id="screen-new-request"><span class="eyebrow">Formulaire intelligent</span><h3>Nouvelle demande</h3><p>Cinq types de documents ; les champs, justificatifs et délais s’ajustent aux réponses.</p><span class="go">Ouvrir l’écran →</span></a>
           <a class="scr" href="mes-demandes.html" data-od-id="screen-my-requests"><span class="eyebrow">Suivi</span><h3>Mes demandes</h3><p>Étapes, historique, date estimée ; réponse directe quand un complément est demandé.</p><span class="go">Ouvrir l’écran →</span></a>
           <a class="scr" href="notifications.html" data-od-id="screen-notifications"><span class="eyebrow">Notifications automatiques</span><h3>Notifications</h3><p>Chaque changement de statut, avec le choix des canaux : e-mail, SMS, Teams.</p><span class="go">Ouvrir l’écran →</span></a>
           <a class="scr" href="profil.html" data-od-id="screen-profile"><span class="eyebrow">Compte</span><h3>Mon profil</h3><p>Identité issue du dossier d’inscription, coordonnées de contact modifiables et canaux de notification.</p><span class="go">Ouvrir l’écran →</span></a>
-        </div>
+        </div></div>
       </div>
       <div class="grp" style="margin-bottom:0">
         <div class="row-between"><h2 style="font-size:24px">Espace scolarité</h2><span class="meta">Desktop · agents et responsables</span></div>
-        <div class="screens">
+        <div class="marquee reverse"><div class="marquee-track">
           <a class="scr" href="file-traitement.html" data-od-id="screen-queue"><span class="eyebrow">Workflow</span><h3>File de traitement</h3><p>Demandes triées par échéance ; prise en charge, complément, validation, refus ou transfert en un clic.</p><span class="go">Ouvrir l’écran →</span></a>
           <a class="scr" href="tableau-de-bord.html" data-od-id="screen-dashboard"><span class="eyebrow">Pilotage</span><h3>Tableau de bord</h3><p>Demandes en attente, délai moyen, volume par catégorie et taux de respect du délai cible.</p><span class="go">Ouvrir l’écran →</span></a>
           <a class="scr" href="statistiques.html" data-od-id="screen-statistics"><span class="eyebrow">Analyse</span><h3>Statistiques</h3><p>Délai médian, taux de refus, flux hebdomadaire, durée de traitement et activité par agent.</p><span class="go">Ouvrir l’écran →</span></a>
-        </div>
-      </div>
-    </section>
-
-    <section class="sec" id="workflow" data-od-id="workflow">
-      <div class="sec-head"><div><p class="eyebrow">Cycle de vie d’une demande</p><h2>Le workflow automatisé</h2></div><p class="meta" style="max-width:28em">Chaque transition déclenche une notification à l’étudiant·e et s’inscrit dans l’historique.</p></div>
-      <div class="flow">
-        <div><span class="badge st-soumise">Soumise</span><h4>Dépôt</h4><p>Formulaire validé, référence attribuée, accusé de réception.</p></div>
-        <div><span class="badge plain">Automatique</span><h4>Acheminement</h4><p>Le type de document détermine le service et le délai cible en jours ouvrés.</p></div>
-        <div><span class="badge st-en_cours">En cours</span><h4>Traitement</h4><p>Un agent prend la demande ; il peut la transférer s’il n’est pas compétent.</p></div>
-        <div><span class="badge st-info_requise">Complément</span><h4>Information requise</h4><p>Message à l’étudiant·e ; sa réponse relance automatiquement le traitement.</p></div>
-        <div><span class="badge st-prete">Prête</span> <span class="badge st-refusee">Refusée</span><h4>Clôture</h4><p>Document mis à disposition, ou refus motivé avec la marche à suivre.</p></div>
+        </div></div>
       </div>
     </section>
   </div>
 </main>
+<script>
+/* Défilement horizontal continu : on duplique les cartes pour une boucle sans saut */
+(function () {
+  document.querySelectorAll(".marquee").forEach(function (m) {
+    var track = m.querySelector(".marquee-track");
+    var originals = Array.prototype.slice.call(track.children);
+    function addCopy() {
+      originals.forEach(function (card) {
+        var c = card.cloneNode(true);
+        c.setAttribute("aria-hidden", "true");
+        c.tabIndex = -1;
+        c.removeAttribute("data-od-id");
+        track.appendChild(c);
+      });
+    }
+    /* une moitié doit couvrir toute la largeur visible, puis on la double */
+    var setW = track.scrollWidth, reps = Math.max(1, Math.ceil(m.clientWidth / setW));
+    for (var i = 1; i < reps; i++) addCopy();
+    for (var j = 0; j < reps; j++) addCopy();
+    /* vitesse constante (~45 px/s) quelle que soit la longueur de la bande */
+    var speed = m.classList.contains("reverse") ? 40 : 45;
+    track.style.animationDuration = (track.scrollWidth / 2 / speed) + "s";
+  });
+})();
+</script>
 <script src="assets/portail.js"></script>
 </body>
 </html>

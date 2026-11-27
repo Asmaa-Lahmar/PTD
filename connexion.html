@@ -89,8 +89,8 @@
       <button class="tab" role="tab" type="button" data-espace="agent" data-od-id="tab-agent">Agent</button>
     </div>
     <div class="field">
-      <label for="email">Adresse universitaire</label>
-      <input type="email" id="email" autocomplete="username" required maxlength="254" placeholder="prenom.nom@etu.universite.fr">
+      <label for="email">Adresse institutionnelle</label>
+      <input type="email" id="email" autocomplete="username" required maxlength="254" placeholder="prenom.nom@usms.ac.ma">
     </div>
     <div class="field">
       <label for="password">Mot de passe</label>
@@ -103,7 +103,7 @@
       <label><input type="checkbox" id="remember"> Se souvenir de moi</label>
       <button type="button" id="forgot-btn" aria-expanded="false" aria-controls="forgot">Mot de passe oublié ?</button>
     </div>
-    <p class="forgot hidden" id="forgot">Pour réinitialiser votre mot de passe, contactez la scolarité de votre composante ou le service informatique de l’université.</p>
+    <p class="forgot hidden" id="forgot">Pour réinitialiser votre mot de passe, contactez le service de la scolarité ou le service informatique de l’ENSA Khouribga.</p>
     <p class="field-error login-err hidden" id="err" role="alert" tabindex="-1"></p>
     <button type="submit" class="btn btn-primary btn-block" id="submit" style="margin-top:var(--space-6)" data-od-id="btn-login">Se connecter</button>
   </form>
@@ -120,7 +120,7 @@
 
   function render() {
     document.querySelectorAll('[data-espace]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.espace === espace)));
-    $('#email').placeholder = espace === 'agent' ? 'prenom.nom@universite.fr' : 'prenom.nom@etu.universite.fr';
+    $('#email').placeholder = espace === 'agent' ? 'prenom.nom@usms.ma' : 'prenom.nom@usms.ac.ma';
   }
   function showError(msg) { const e = $('#err'); e.textContent = msg; e.classList.toggle('hidden', !msg); if (msg) e.focus(); }
 

@@ -16,9 +16,9 @@ Au premier démarrage, des comptes de démonstration sont créés avec des mots 
 
 | Compte | Espace |
 |---|---|
-| ines.benali@etu.universite.fr | Étudiant (avec demandes d'exemple) |
-| yanis.martin@etu.universite.fr | Étudiant (aucune demande) |
-| samira.haddad@universite.fr, julien.durand@…, claire.lefevre@…, moussa.ndiaye@… | Back-office scolarité |
+| salma.benali@usms.ac.ma | Étudiant (Génie Informatique, avec demandes d'exemple) |
+| youssef.alaoui@usms.ac.ma | Étudiant (aucune demande) |
+| samira.haddad@usms.ma, karim.bennani@…, nadia.tazi@…, hamid.ouazzani@… | Back-office (scolarité, examens, diplômes, stages) |
 
 L'espace étudiant et le back-office ont des sessions séparées : vous pouvez être connecté·e aux deux dans deux onglets du même navigateur. Ils se mettent à jour en direct.
 
@@ -31,13 +31,27 @@ L'espace étudiant et le back-office ont des sessions séparées : vous pouvez �
 - **Pièces justificatives** : PDF, JPEG ou PNG (5 Mo maximum, type vérifié sur le contenu), stockées dans `serveur/donnees/fichiers/`, téléchargeables par leur propriétaire et par les agents (section « Pièces jointes »).
 - **Données** : SQLite dans `serveur/donnees/portail.sqlite`. Ne publiez pas le dossier `serveur/donnees`.
 
+## Documents officiels (modèles ENSA Khouribga)
+
+Le serveur produit les documents au format des modèles papier de l'école (`serveur/documents.py`) :
+
+- **Attestation de scolarité** (Service des Affaires Estudiantines, en-tête bilingue) ;
+- **Convention de stage** (2 pages, articles 1 à 11, durée calculée) ;
+- **Recommandation de stage** (lettre du Directeur à l'entreprise), nouveau type de demande traité par le Centre de carrière – stages.
+
+L'agent ouvre un **aperçu** (filigrane « APERÇU — NON SIGNÉ ») depuis la file de traitement ; l'étudiant ouvre le document quand la demande est **prête**. Le bouton facultatif « Télécharger le PDF » enregistre directement un fichier PDF ; « Imprimer » reste disponible ; il n'est valable qu'avec le cachet et la signature de l'école. Le signataire (`SIGNATAIRE`), l'adresse et la ville se règlent en tête de `serveur/documents.py`. L'état civil (civilité, CIN, date et lieu de naissance) vient du compte étudiant :
+
+```powershell
+python serveur/portail.py compte --email prenom.nom@usms.ac.ma --nom "Prénom Nom" --role etudiant --numero R130000999 --formation "Génie Informatique — 2e année" --civilite Mademoiselle --prenom Prénom --nom-famille Nom --cin AB123456 --naissance 2004-01-01 --lieu Khouribga
+```
+
 ## Administration
 
 ```powershell
-python serveur/portail.py compte --email prenom.nom@etu.universite.fr --nom "Prénom Nom" --role etudiant --numero E21400999 --formation "Master 1 Finance"
-python serveur/portail.py compte --email agent@universite.fr --nom "Prénom Nom" --role agent --service centrale
-python serveur/portail.py mot-de-passe --email prenom.nom@etu.universite.fr
-python serveur/portail.py desactiver --email prenom.nom@etu.universite.fr
+python serveur/portail.py compte --email prenom.nom@usms.ac.ma --nom "Prénom Nom" --role etudiant --numero R130000999 --formation "Génie Informatique — 1re année"
+python serveur/portail.py compte --email prenom.nom@usms.ma --nom "Prénom Nom" --role agent --service centrale
+python serveur/portail.py mot-de-passe --email prenom.nom@usms.ac.ma
+python serveur/portail.py desactiver --email prenom.nom@usms.ac.ma
 python serveur/portail.py reinitialiser          # recrée les demandes de démonstration
 python serveur/portail.py --sans-demo            # premier démarrage sans comptes ni données d'exemple
 python serveur/portail.py --port 9000

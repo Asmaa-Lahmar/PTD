@@ -149,6 +149,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .st-soumise { background: var(--surface-warm); color: var(--muted); }
 .st-en_cours { background: var(--warn-tint); color: var(--warn-ink); }
 .st-info_requise { background: var(--mint); color: var(--accent); }
+.st-a_signer { background: #e8effa; color: #1f4f8f; }
 .st-prete { background: var(--success-tint); color: var(--success-ink); }
 .st-refusee { background: var(--danger-tint); color: color-mix(in oklab, var(--danger), black 22%); }
 .late { color: var(--danger); font-weight: 600; }
@@ -229,6 +230,11 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .step.done { color: var(--fg-2); }
 .step.current .bar { background: linear-gradient(90deg, var(--accent) 50%, var(--surface-warm) 50%); }
 .step.current { color: var(--fg); font-weight: 600; }
+.step .step-sub { display: inline-flex; align-items: center; gap: 5px; margin-top: 2px; font-size: 11.5px; font-weight: 600; color: #1f4f8f; }
+.step .step-sub::before { content: ""; width: 12px; height: 12px; flex: none; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 21c3-1 5-4 7-7l8-8 3 3-8 8c-3 2-6 4-7 7'/%3E%3Cpath d='M15 6l3 3'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 21c3-1 5-4 7-7l8-8 3 3-8 8c-3 2-6 4-7 7'/%3E%3Cpath d='M15 6l3 3'/%3E%3C/svg%3E") center / contain no-repeat; }
+.step.signing .bar { background: linear-gradient(90deg, var(--accent) 85%, var(--surface-warm) 85%); }
 .step.ok .bar { background: var(--success); }
 .step.ok { color: var(--success-ink); font-weight: 600; }
 .step.ko .bar { background: var(--danger); }
@@ -268,7 +274,7 @@ dialog.dlg[open] { animation: dlgIn var(--motion-base) var(--ease-standard); }
 .s-user { display: flex; align-items: center; gap: 10px; }
 .s-user .who { font-size: 13px; line-height: 1.3; text-align: right; }
 .s-user .who b { font-weight: 650; }
-.s-user .who span { display: block; color: var(--meta); }
+.s-user .who span { display: block; color: var(--meta); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 a.s-user { color: var(--fg); text-decoration: none; padding: 4px 4px 4px 10px; border-radius: var(--radius-md); transition: background var(--motion-fast) var(--ease-standard); }
 a.s-user:hover { background: var(--bg); text-decoration: none; }
 a.s-user[aria-current=page] { background: var(--mint); }
