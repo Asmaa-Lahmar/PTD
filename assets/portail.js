@@ -352,9 +352,8 @@
     side.innerHTML = '<a class="brand" href="index.html" aria-label="Portail Scolarité — accueil"><img class="a-logo" src="assets/logo-ensa-khouribga.png" alt="ENSA Khouribga"></a>' +
       '<nav class="a-nav" aria-label="Back-office"><div class="eyebrow">Traitement</div>' +
       '<a href="file-traitement.html" data-od-id="nav-file"' + (active === 'file' ? ' aria-current="page"' : '') + '>' + ICON.inbox + 'File de traitement <span class="n' + (late ? ' alert' : '') + '" title="' + late + ' en retard">' + (late || open.length) + '</span></a>' +
-      '<a href="tableau-de-bord.html" data-od-id="nav-dashboard"' + (active === 'dash' ? ' aria-current="page"' : '') + '>' + ICON.chart + 'Tableau de bord</a>' +
-      '<a href="statistiques.html" data-od-id="nav-stats"' + (active === 'stats' ? ' aria-current="page"' : '') + '>' + ICON.trend + 'Statistiques</a></nav>' +
-      '<nav class="a-nav" aria-label="Autres espaces"><div class="eyebrow">Prototype</div><a href="mes-demandes.html" data-od-id="nav-student">' + ICON.swap + 'Espace étudiant</a><a href="connexion.html?espace=agent" data-logout data-od-id="btn-logout">' + ICON.back + 'Se déconnecter</a></nav>' +
+      '<a href="tableau-de-bord.html" data-od-id="nav-dashboard"' + ((active === 'dash' || active === 'stats') ? ' aria-current="page"' : '') + '>' + ICON.chart + 'Tableau de bord</a></nav>' +
+      '<nav class="a-nav" aria-label="Autres espaces"><div class="eyebrow">Prototype</div><a href="connexion.html?espace=agent" data-logout data-od-id="btn-logout">' + ICON.back + 'Se déconnecter</a></nav>' +
       '<div class="a-me"><div class="avatar" aria-hidden="true">' + esc(AGENT.initials) + '</div><div><b>' + esc(AGENT.name) + '</b><span>' + esc(AGENT.service) + '</span></div></div>';
   }
 
