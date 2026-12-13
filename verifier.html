@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vérifier un document · ENSA Khouribga</title>
+<link rel="stylesheet" href="assets/portail.css">
+<style>
+  body { background: var(--bg); }
+  .pub-top { background: var(--surface); border-bottom: 1px solid var(--border-soft); }
+  .pub-top .in { max-width: 720px; margin: 0 auto; padding: 14px var(--container-gutter-phone); display: flex; align-items: center; gap: 14px; }
+  .pub-top img { height: 44px; }
+  .pub-top span { font-size: 13px; color: var(--muted); border-left: 1px solid var(--border-soft); padding-left: 14px; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: var(--space-8) var(--container-gutter-phone) var(--space-12); }
+  .verdict { display: flex; gap: var(--space-4); align-items: flex-start; padding: var(--space-6); border-radius: var(--radius-lg); }
+  .verdict.ok { background: var(--success-tint); color: var(--success-ink); }
+  .verdict.ko { background: var(--danger-tint); color: color-mix(in oklab, var(--danger), black 40%); }
+  .verdict.wait { background: var(--surface); color: var(--muted); box-shadow: 0 0 0 1px var(--border-soft); }
+  .verdict .ico { flex: none; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.7); }
+  .verdict .ico svg { width: 26px; height: 26px; }
+  .verdict h1 { font-size: 22px; color: inherit; margin: 2px 0 4px; }
+  .verdict p { margin: 0; font-size: 15px; line-height: 1.5; color: inherit; }
+  .facts { margin-top: var(--space-5); }
+  .facts dl { display: grid; grid-template-columns: 200px 1fr; margin: 0; font-size: 15px; }
+  .facts dt, .facts dd { margin: 0; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .facts dt { color: var(--muted); }
+  .how { margin-top: var(--space-5); font-size: 14px; color: var(--muted); line-height: 1.6; }
+  .manual { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--space-3); align-items: end; margin-top: var(--space-4); }
+  @media (max-width: 600px) { .facts dl { grid-template-columns: 1fr; } .facts dt { border: 0; padding-bottom: 0; font-size: 13px; } .manual { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header class="pub-top"><div class="in"><img src="assets/doc-logo-ensa.png" alt="ENSA Khouribga"><span>Vérification des documents officiels</span></div></header>
+<main class="wrap" data-od-id="verify-page">
+  <div id="out" aria-live="polite"></div>
+  <section class="card how" data-od-id="verify-manual">
+    <h2 class="sec-title" style="font-size:16px;color:var(--fg)">Vérifier un autre document</h2>
+    <p>Scannez le QR code imprimé sur le document, ou saisissez sa référence et son code de vérification. Un document modifié après sa délivrance, même d’un seul caractère, est signalé comme non valide.</p>
+    <form class="manual" id="form">
+      <div class="field"><label for="ref">Référence</label><input type="text" id="ref" placeholder="DEM-2026-0301" autocomplete="off" spellcheck="false"></div>
+      <div class="field"><label for="code">Code de vérification</label><input type="text" id="code" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false"></div>
+      <button class="btn btn-primary" type="submit">Vérifier</button>
+    </form>
+  </section>
+</main>
+<script>
+(function () {
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const date = ts => new Date(ts).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  const time = ts => new Date(ts).toLocaleString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const OK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const KO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+
+  function show(r) {
+    if (!r.valid && !r.kind) {
+      $('#out').innerHTML = '<div class="verdict ko" data-od-id="verify-invalid"><div class="ico">' + KO + '</div><div><h1>Document non authentifié</h1><p>Aucun document délivré par l’ENSA Khouribga ne correspond à cette référence et à ce code. Le document a pu être modifié ou falsifié : ne l’acceptez pas sans contacter l’école.</p></div></div>';
+      return;
+    }
+    const rows = [['Document', r.label], ['Référence', '<span class="mono">' + esc(r.ref) + '</span>'], ['Titulaire', esc(r.holder)], ['CNE', '<span class="mono">' + esc(r.studentNo) + '</span>'], ['Formation', esc(r.programme)]];
+    if (r.kind === 'carte') {
+      rows.push(['Délivrée le', date(r.issuedAt)], ['Valable jusqu’au', date(r.expiresAt) + ' au plus tard']);
+    } else {
+      rows.push(['Délivré le', date(r.issuedAt)]);
+      if (r.signedBy) rows.push(['Signé électroniquement par', esc(r.signedBy) + ' — ' + esc(r.signedTitle) + '<br><span class="meta">' + time(r.signedAt) + '</span>']);
+      (r.cosigned || []).forEach(c => rows.push(['Signé aussi par', esc(c.name) + ' (' + esc(c.role) + ')<br><span class="meta">' + time(c.at) + '</span>']));
+    }
+    const head = r.valid
+      ? '<div class="verdict ok" data-od-id="verify-valid"><div class="ico">' + OK + '</div><div><h1>' + (r.kind === 'carte' ? 'Carte provisoire valide' : 'Document authentique') + '</h1><p>' +
+        (r.kind === 'carte' ? 'Cette carte étudiante provisoire a été délivrée par l’ENSA Khouribga et reste valable aujourd’hui. Vérifiez que la photo et le nom correspondent à la personne.' : 'Ce document a bien été délivré par l’ENSA Khouribga et son contenu n’a pas été modifié depuis. Comparez les informations ci-dessous avec le document présenté.') + '</p></div></div>'
+      : '<div class="verdict ko" data-od-id="verify-expired"><div class="ico">' + KO + '</div><div><h1>Carte provisoire non valable</h1><p>' + esc(r.reason) + '</p></div></div>';
+    $('#out').innerHTML = head + '<section class="card facts"><dl>' + rows.map(([k, v]) => '<dt>' + k + '</dt><dd>' + v + '</dd>').join('') + '</dl></section>';
+  }
+
+  async function check(ref, code) {
+    $('#out').innerHTML = '<div class="verdict wait"><div><h1>Vérification…</h1></div></div>';
+    try {
+      const res = await fetch('/api/verifier?ref=' + encodeURIComponent(ref) + '&c=' + encodeURIComponent(code), { cache: 'no-store' });
+      show(await res.json());
+    } catch (e) {
+      $('#out').innerHTML = '<div class="verdict ko"><div class="ico">' + KO + '</div><div><h1>Vérification impossible</h1><p>Le service de vérification est momentanément injoignable. Réessayez plus tard.</p></div></div>';
+    }
+  }
+
+  const q = new URLSearchParams(location.search);
+  if (q.get('ref') && q.get('c')) { $('#ref').value = q.get('ref'); $('#code').value = q.get('c'); check(q.get('ref'), q.get('c')); }
+  $('#form').addEventListener('submit', e => {
+    e.preventDefault();
+    const ref = $('#ref').value.trim().toUpperCase(), code = ($('#code').value.toUpperCase().replace(/[^0-9A-F]/g, '').match(/.{1,4}/g) || []).join('-');
+    if (!ref || !code) return;
+    history.replaceState(null, '', '?ref=' + encodeURIComponent(ref) + '&c=' + encodeURIComponent(code));
+    check(ref, code);
+  });
+})();
+</script>
+</body>
+</html>

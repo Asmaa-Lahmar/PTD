@@ -20,28 +20,25 @@
   const ANNEES = ['2026-2027', '2025-2026', '2024-2025'];
   const STAGES = ['Stage d’observation', 'Stage technique', 'Stage d’ingénieur adjoint', 'Projet de fin d’études'];
   // Types pour lesquels le serveur produit le document officiel (modèles ENSA Khouribga).
-  const DOC_TYPES = ['attestation', 'convention', 'recommandation'];
+  const DOC_TYPES = ['attestation', 'convention', 'recommandation', 'reussite', 'releve'];
 
   // Chaque type porte son service de destination, son délai cible (jours ouvrés)
   // et ses champs ; showIf rend le formulaire adaptatif.
   const TYPES = [
     {
-      id: 'attestation', label: 'Attestation de scolarité', service: 'centrale', sla: 2,
-      desc: 'Justificatif d’inscription pour une bourse, l’internat, l’AMO étudiants ou un employeur.',
+      id: 'attestation', label: 'Attestation de scolarité', service: 'centrale', sla: 2, instant: true,
+      desc: 'Justificatif d’inscription pour une bourse, l’internat, l’AMO étudiants ou un employeur. Signée et téléchargeable tout de suite.',
       fields: [
         { id: 'annee', label: 'Année universitaire', type: 'select', options: ANNEES, required: true, def: ANNEES[0] },
         { id: 'motif', label: 'Motif', type: 'radio', options: ['Bourse (Minhaty)', 'Internat / cité universitaire', 'AMO étudiants (AMOE)', 'Allocations familiales', 'Employeur', 'Autre'], required: true, def: 'Bourse (Minhaty)' },
         { id: 'motif_autre', label: 'Précisez le motif', type: 'text', required: true, showIf: d => d.motif === 'Autre' },
-        { id: 'format', label: 'Format', type: 'radio', options: ['Numérique (PDF signé)', 'Papier'], required: true, def: 'Numérique (PDF signé)' },
-        { id: 'exemplaires', label: 'Nombre d’exemplaires', type: 'number', min: 1, max: 3, def: 1, showIf: d => d.format === 'Papier' },
-        { id: 'retrait', label: 'Mode de remise', type: 'radio', options: ['Retrait au guichet', 'Envoi postal'], required: true, def: 'Retrait au guichet', showIf: d => d.format === 'Papier' },
-        { id: 'adresse', label: 'Adresse postale', type: 'textarea', required: true, showIf: d => d.format === 'Papier' && d.retrait === 'Envoi postal', help: 'Délai d’acheminement postal non inclus dans le délai cible.' },
-        { id: 'signature_electronique', label: 'Demander la signature électronique', type: 'switch', def: true, help: 'Document signé électroniquement par la direction (cachet, date, code de vérification) et téléchargeable en PDF. Sans cette option : signature manuscrite et cachet.', showIf: d => d.format !== 'Papier' },
       ],
     },
     {
       id: 'releve', label: 'Relevé de notes', service: 'composante', sla: 5,
-      desc: 'Relevé officiel d’un ou plusieurs semestres, en français ou en anglais.',
+      // En français avec signature électronique : téléchargé tout de suite. En anglais ou signature manuscrite : traité par le service.
+      instant: d => d.langue !== 'Anglais' && d.signature_electronique !== false,
+      desc: 'Relevé officiel d’un ou plusieurs semestres. En français : signé et téléchargeable tout de suite ; en anglais : traité par le service.',
       fields: [
         { id: 'annee', label: 'Année universitaire', type: 'select', options: ANNEES, required: true, def: ANNEES[1] },
         { id: 'semestres', label: 'Semestres concernés', type: 'checkbox', options: ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10'], required: true, def: [] },
@@ -54,20 +51,17 @@
       extraSla: d => (d.langue === 'Anglais' ? 2 : 0),
     },
     {
-      id: 'reussite', label: 'Attestation de réussite', service: 'diplomes', sla: 7,
-      desc: 'Atteste l’obtention d’un diplôme en attendant le parchemin officiel.',
+      id: 'reussite', label: 'Attestation de réussite', service: 'diplomes', sla: 7, instant: true,
+      desc: 'Atteste l’obtention d’un diplôme en attendant le parchemin officiel. Signée et téléchargeable tout de suite.',
       fields: [
         { id: 'diplome', label: 'Diplôme', type: 'select', options: ['Diplôme d’Ingénieur d’État', 'Validation des Années Préparatoires Intégrées (API)', 'Master Informatique et Mathématiques pour la Science des Données'], required: true, def: 'Diplôme d’Ingénieur d’État' },
         { id: 'annee', label: 'Année d’obtention', type: 'select', options: ANNEES, required: true, def: ANNEES[1] },
         { id: 'parcours', label: 'Filière / spécialité', type: 'text', required: true },
-        { id: 'parchemin', label: 'Demander aussi le parchemin du diplôme', type: 'switch', def: false },
-        { id: 'piece', label: 'Pièce d’identité (recto/verso)', type: 'file', required: true, showIf: d => d.parchemin, help: 'Exigée pour la remise du parchemin original.' },
-        { id: 'signature_electronique', label: 'Demander la signature électronique', type: 'switch', def: true, help: 'Document signé électroniquement par la direction (cachet, date, code de vérification) et téléchargeable en PDF. Sans cette option : signature manuscrite et cachet.' },
       ],
     },
     {
-      id: 'convention', label: 'Convention de stage', service: 'stages', sla: 5,
-      desc: 'Convention tripartite entre vous, l’organisme d’accueil et l’ENSA Khouribga.',
+      id: 'convention', label: 'Convention de stage', service: 'stages', sla: 5, cosign: true, studentSign: true,
+      desc: 'Convention tripartite pré-signée par la direction : il ne manque que la signature de votre encadrant pédagogique.',
       fields: [
         { id: 'type_stage', label: 'Type de stage', type: 'select', options: STAGES, required: true, def: 'Stage d’ingénieur adjoint' },
         { id: 'organisme', label: 'Organisme d’accueil', type: 'text', required: true },
@@ -77,19 +71,19 @@
         { id: 'fonction_rep', label: 'Fonction du représentant', type: 'text', required: false },
         { id: 'tuteur', label: 'Tuteur en entreprise', type: 'text', required: true },
         { id: 'tuteur_email', label: 'E-mail du tuteur', type: 'email', required: true },
-        { id: 'encadrant', label: 'Encadrant pédagogique (ENSA)', type: 'text', required: false, help: 'Professeur responsable de votre stage, s’il est déjà désigné.' },
+        { id: 'encadrant', label: 'Encadrant pédagogique (ENSA)', type: 'text', required: true, help: 'Professeur qui signera la convention en ligne. Ex. : Pr. Hamza Khalfi' },
+        { id: 'encadrant_email', label: 'E-mail de l’encadrant pédagogique', type: 'email', required: false, help: 'Facultatif : pour lui envoyer le lien de signature en un clic.' },
         { id: 'theme', label: 'Thème du stage', type: 'text', required: false },
         { id: 'debut', label: 'Date de début', type: 'date', required: true },
         { id: 'fin', label: 'Date de fin', type: 'date', required: true },
         { id: 'etranger', label: 'Stage à l’étranger', type: 'switch', def: false },
         { id: 'pays', label: 'Pays', type: 'text', required: true, showIf: d => d.etranger },
         { id: 'assurance', label: 'Attestation d’assurance rapatriement', type: 'file', required: true, showIf: d => d.etranger },
-        { id: 'signature_electronique', label: 'Demander la signature électronique', type: 'switch', def: true, help: 'Document signé électroniquement par la direction (cachet, date, code de vérification) et téléchargeable en PDF. Sans cette option : signature manuscrite et cachet.' },
       ],
     },
     {
-      id: 'recommandation', label: 'Recommandation de stage', service: 'stages', sla: 2,
-      desc: 'Lettre du Directeur adressée à l’entreprise pour appuyer votre demande de stage.',
+      id: 'recommandation', label: 'Recommandation de stage', service: 'stages', sla: 2, instant: true,
+      desc: 'Lettre du Directeur adressée à l’entreprise pour appuyer votre candidature de stage. Signée et téléchargeable tout de suite.',
       fields: [
         { id: 'civilite_dest', label: 'Destinataire', type: 'radio', options: ['Monsieur', 'Madame'], required: true, def: 'Monsieur' },
         { id: 'fonction_dest', label: 'Fonction du destinataire', type: 'text', required: true, help: 'Ex. : Directeur des Ressources Humaines' },
@@ -98,20 +92,21 @@
         { id: 'type_stage', label: 'Type de stage', type: 'select', options: STAGES, required: true, def: 'Stage d’ingénieur adjoint' },
         { id: 'debut', label: 'Date de début', type: 'date', required: true },
         { id: 'fin', label: 'Date de fin', type: 'date', required: true },
-        { id: 'signature_electronique', label: 'Demander la signature électronique', type: 'switch', def: true, help: 'Document signé électroniquement par la direction (cachet, date, code de vérification) et téléchargeable en PDF. Sans cette option : signature manuscrite et cachet.' },
       ],
     },
     {
       id: 'carte', label: 'Duplicata de carte étudiante', service: 'accueil', sla: 3,
-      desc: 'Remplacement d’une carte perdue, volée ou abîmée.',
+      desc: 'Remplacement d’une carte perdue, volée ou abîmée. Une carte étudiante numérique provisoire est délivrée en attendant.',
       fields: [
         { id: 'raison', label: 'Raison', type: 'radio', options: ['Perte', 'Vol', 'Carte abîmée'], required: true, def: 'Perte' },
         { id: 'declaration', label: 'Récépissé de déclaration de vol', type: 'file', required: true, showIf: d => d.raison === 'Vol' },
-        { id: 'photo', label: 'Nouvelle photo d’identité', type: 'file', required: false, help: 'Facultatif : sinon la photo de votre dossier est réutilisée.' },
+        { id: 'photo', label: 'Nouvelle photo d’identité', type: 'file', required: false, help: 'Facultatif : sinon la photo de votre dossier est réutilisée. Une photo JPEG ou PNG apparaît aussi sur votre carte provisoire.' },
       ],
     },
   ];
   const typeById = id => TYPES.find(t => t.id === id);
+  // Document pré-signé téléchargé directement, sans demande ni agent (papier/parchemin : demandes anciennes uniquement).
+  const isInstant = (typeId, data) => { const t = typeById(typeId); data = data || {}; const ok = t && (typeof t.instant === 'function' ? t.instant(data) : t.instant); return !!ok && data.format !== 'Papier' && !data.parchemin; };
 
   const STATUS = {
     soumise: { label: 'Soumise', short: 'Soumise' },
@@ -223,9 +218,10 @@
   const mineList = () => state.requests.filter(r => ME.id && r.student.id === ME.id).sort((a, b) => b.createdAt - a.createdAt);
   const unread = () => state.notifications.filter(n => !n.read).length;
 
-  function createRequest(typeId, data, files) {
+  // extra : champs hors formulaire, ex. { signature } (signature de l'étudiant sur la convention).
+  function createRequest(typeId, data, files, extra) {
     const form = new FormData();
-    form.append('payload', JSON.stringify({ type: typeId, data }));
+    form.append('payload', JSON.stringify(Object.assign({ type: typeId, data }, extra || {})));
     Object.entries(files || {}).forEach(([k, f]) => { if (f instanceof Blob) form.append(k, f, f.name); });
     return get(mutate('POST', '/api/demandes', form).id);
   }
@@ -241,6 +237,9 @@
     mutate('POST', '/api/demandes/' + encodeURIComponent(id) + '/complement', form);
     return get(id);
   }
+  // Signature personnelle (profil) et signature des documents qui la requièrent.
+  function saveSignature(sig) { mutate('POST', '/api/moi', { signature: sig }); return state.me && state.me.signature; }
+  function signRequest(id) { mutate('POST', '/api/demandes/' + encodeURIComponent(id) + '/signer', {}); return get(id); }
   const remind = id => !!(mutate('POST', '/api/demandes/' + encodeURIComponent(id) + '/relance', {}) || {}).ok;
   function transfer(id, service) { mutate('POST', '/api/demandes/' + encodeURIComponent(id) + '/transfert', { service }); return true; }
 
@@ -255,8 +254,11 @@
   }
 
   // Document officiel généré par le serveur (aperçu pour les agents, téléchargement pour l'étudiant quand c'est prêt).
-  const hasDocument = r => DOC_TYPES.includes(r.type) && !(r.type === 'attestation' && r.data.format === 'Papier');
+  const hasDocument = r => DOC_TYPES.includes(r.type) && !(r.type === 'attestation' && r.data.format === 'Papier') && !(r.type === 'releve' && r.data.signature_electronique === false);
   const documentURL = r => '/api/demandes/' + encodeURIComponent(r.id) + '/document?espace=' + ESPACE;
+  const cardURL = r => '/api/demandes/' + encodeURIComponent(r.id) + '/carte-provisoire?espace=' + ESPACE;
+  const hasTempCard = r => r.type === 'carte' && OPEN.includes(r.status) && Date.now() < r.createdAt + 30 * DAY;
+  const signLink = r => r.cosign && r.cosign.url ? location.origin + r.cosign.url : '';
 
   /* ── Formats ─────────────────────────────────────────── */
   function downloadDemo(id) {
@@ -300,9 +302,10 @@
   }
 
   function timeline(req, newestFirst) {
-    const title = h => h.auto ? 'Acheminement automatique' : ({
+    const title = h => h.auto ? (h.note && h.note.indexOf('Signée électroniquement par l’étudiant') === 0 ? 'Signée par l’étudiant·e' : 'Acheminement automatique') : ({
       soumise: 'Demande déposée', en_cours: 'Prise en charge par ' + h.by, info_requise: 'Complément demandé par ' + h.by,
-      complement: 'Complément envoyé par l’étudiant·e', a_signer: 'Envoyée à la signature par ' + h.by, prete: h.note && h.note.indexOf('signé électroniquement') >= 0 ? 'Document signé et prêt' : 'Document prêt', refusee: 'Demande refusée par ' + h.by }[h.status]);
+      complement: 'Complément envoyé par l’étudiant·e', a_signer: h.by === 'Flux automatique' ? 'Pré-signée par la direction' : 'Envoyée à la signature par ' + h.by,
+      prete: h.by === 'Flux automatique' ? 'Document pré-signé délivré' : h.note && h.note.indexOf('encadrant pédagogique') >= 0 ? 'Signée par l’encadrant · convention complète' : h.note && h.note.indexOf('signé électroniquement') >= 0 ? 'Document signé et prêt' : 'Document prêt', refusee: 'Demande refusée par ' + h.by }[h.status]);
     const items = req.history.slice(); if (newestFirst) items.reverse();
     return '<ol class="timeline">' + items.map(h => '<li class="t-' + (h.auto ? 'auto' : h.status) + '"><div class="t-title">' + esc(title(h)) + '</div><div class="meta">' + fmtTime(h.at) + (h.auto ? ' · Power Automate' : '') + '</div>' +
       (h.note && !h.auto ? '<div class="t-note">' + esc(h.note) + '</div>' : h.auto ? '<div class="meta">' + esc(h.note) + '</div>' : '') + '</li>').join('') + '</ol>';
@@ -311,7 +314,7 @@
     const s = req.status;
     const a = 'done', b = s === 'soumise' ? '' : (CLOSED.includes(s) ? 'done' : 'current');
     const c = s === 'prete' ? 'ok' : s === 'refusee' ? 'ko' : '';
-    const l2 = s === 'info_requise' ? 'Complément demandé' : s === 'a_signer' ? 'En cours de traitement<small class="step-sub">En attente de signature</small>' : 'En cours de traitement';
+    const l2 = s === 'info_requise' ? 'Complément demandé' : s === 'a_signer' ? 'En cours de traitement<small class="step-sub">' + (req.cosign ? 'Signature de l’encadrant' : 'En attente de signature') + '</small>' : 'En cours de traitement';
     return '<div class="steps" aria-label="Avancement : ' + STATUS[s].label + '"><div class="step ' + a + '"><span class="bar"></span>Soumise</div><div class="step ' + b + (s === 'a_signer' ? ' signing' : '') + '"><span class="bar"></span>' + l2 + '</div><div class="step ' + c + '"><span class="bar"></span>' + (s === 'refusee' ? 'Refusée' : 'Prête') + '</div></div>';
   }
 
@@ -332,7 +335,7 @@
 
   function mountStudent(active) {
     const n = unread();
-    const links = [['nouvelle', 'nouvelle-demande.html', 'Nouvelle demande', ICON.plus], ['suivi', 'mes-demandes.html', 'Mes demandes', ICON.list], ['notifs', 'notifications.html', 'Notifications', ICON.bell]];
+    const links = [['nouvelle', 'nouvelle-demande.html', 'Documents', ICON.download], ['suivi', 'mes-demandes.html', 'Mes demandes', ICON.list], ['notifs', 'notifications.html', 'Notifications', ICON.bell]];
     const top = document.getElementById('s-top');
     top.className = 's-top'; top.setAttribute('data-od-id', 'student-header');
     top.innerHTML = '<div class="s-top-inner"><a class="brand" href="mes-demandes.html" aria-label="Portail Scolarité — mes demandes"><img class="s-logo" src="assets/logo-ensa-khouribga.png" alt="ENSA Khouribga"></a>' +
@@ -340,7 +343,7 @@
       '<a class="s-user" href="profil.html" data-od-id="nav-profil" aria-label="Mon profil, ' + esc(ME.name) + '"' + (active === 'profil' ? ' aria-current="page"' : '') + '><div class="who"><b>' + esc(ME.name) + '</b><span>' + esc(ME.programme) + '</span></div><div class="avatar" aria-hidden="true">' + esc(ME.initials) + '</div></a></div>';
     document.querySelectorAll('.s-tabbar').forEach(n => n.remove());
     const bar = document.createElement('nav'); bar.className = 's-tabbar'; bar.setAttribute('aria-label', 'Navigation');
-    bar.innerHTML = links.map(([k, h, l, ic]) => '<a href="' + h + '"' + (k === active ? ' aria-current="page"' : '') + '>' + ic + (k === 'notifs' && n ? '<span class="dot-count">' + n + '</span>' : '') + '<span>' + l.replace('Nouvelle demande', 'Nouvelle') + '</span></a>').join('');
+    bar.innerHTML = links.map(([k, h, l, ic]) => '<a href="' + h + '"' + (k === active ? ' aria-current="page"' : '') + '>' + ic + (k === 'notifs' && n ? '<span class="dot-count">' + n + '</span>' : '') + '<span>' + l + '</span></a>').join('');
     document.body.appendChild(bar);
   }
 
@@ -405,6 +408,7 @@
 
   window.P = { DAY, UNIVERSITE, ME, AGENT, AGENTS, SERVICES, TYPES, STATUS, OPEN, CLOSED, typeById, get state() { return state; },
     load, save, reset, logout, get, mineList, unread, createRequest, transition, answerInfo, remind, transfer, downloadDemo, attachmentsHTML, DOC_TYPES, hasDocument, documentURL,
+    isInstant, saveSignature, signRequest, cardURL, hasTempCard, signLink,
     addBusinessDays, businessDaysBetween, slaOf, dueOf, isLate, defaultsFor,
     fmtDate, fmtShort, fmtTime, fmtRel, esc, badge, dueLabel, dataRows, timeline, stepsHTML, ICON, mountStudent, mountAgent, toast, onExternalChange };
 })();

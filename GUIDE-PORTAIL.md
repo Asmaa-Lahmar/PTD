@@ -45,6 +45,20 @@ L'agent ouvre un **aperçu** (filigrane « APERÇU — NON SIGNÉ ») depuis la 
 python serveur/portail.py compte --email prenom.nom@usms.ac.ma --nom "Prénom Nom" --role etudiant --numero R130000999 --formation "Génie Informatique — 2e année" --civilite Mademoiselle --prenom Prénom --nom-famille Nom --cin AB123456 --naissance 2004-01-01 --lieu Khouribga
 ```
 
+## Documents pré-signés, signatures et QR codes
+
+**Téléchargement direct, sans demande.** L’attestation de scolarité, l’attestation de réussite, la recommandation de stage et le relevé de notes en français (avec signature électronique) sont pré-signés : depuis l’onglet « Documents », l’étudiant choisit le document, complète les informations et le PDF signé se télécharge aussitôt. Il n’y a ni demande à envoyer ni validation d’un agent ; le document reste disponible dans « Mes demandes » (une trace est conservée pour le QR code de vérification). Les options « papier » et « parchemin » ont été retirées ; les anciennes demandes de ce type restent traitées normalement. Seuls le relevé de notes (le portail ne détient pas les notes) et le duplicata de carte étudiante passent encore par un service.
+
+**Convention de stage.** Elle est pré-signée par la direction dès le dépôt. Il ne manque que la signature de l'encadrant pédagogique (champ désormais obligatoire). L'étudiant lui transmet un lien personnel (bouton « Copier » ou « Envoyer par e-mail » dans « Mes demandes » ; l'agent peut aussi copier le lien). L'encadrant ouvre `signer.html` sans compte, relit la convention, signe dans l'espace blanc et la convention complète est délivrée automatiquement. Le lien est un jeton HMAC propre à chaque convention ; il cesse de fonctionner une fois la convention signée.
+
+**Signature de l'étudiant.** Dans « Mon profil », l'étudiant enregistre sa signature, soit en signant à l'écran (doigt, stylet ou souris), soit en important une photo ou un scan : le fond est retiré automatiquement (seuillage d'Otsu) et seule l'encre est conservée. Il l'appose ensuite en un clic sur les documents qui la requièrent (convention) ; elle figure aussi sur la carte provisoire.
+
+**Duplicata de carte étudiante.** Dès l'envoi de la demande, une carte étudiante numérique provisoire est disponible : photo jointe, CNE, CIN, formation et QR code. Elle reste valable 30 jours au plus et cesse de l'être dès que la carte définitive est prête.
+
+**QR code anti-falsification.** Chaque document délivré porte un QR code qui renvoie à `verifier.html`, une page publique. Le code de vérification est un HMAC du contenu du document : toute modification de la demande après délivrance fait apparaître le document comme non authentifié. La page affiche le titulaire (CNE partiellement masqué), la date, le signataire et les co-signataires. En production, lancez le serveur avec `--url-publique https://votre-domaine` pour que les QR codes pointent vers l'adresse officielle et non vers l'en-tête `Host` de la requête.
+
+Le générateur de QR codes (`serveur/qr.py`, bibliothèque standard) a été contrôlé module par module contre la bibliothèque segno (versions 1 à 10, 8 masques) et ses codes sont décodés par zxing.
+
 ## Administration
 
 ```powershell
@@ -65,7 +79,7 @@ Le bouton « Réinitialiser les données de démonstration » de l'accueil fonct
 python serveur/test_portail.py
 ```
 
-54 vérifications de bout en bout sur une base temporaire : authentification, cloisonnement entre étudiants, dépôt et validation, pièces jointes, workflow complet, notifications, profil, protections CSRF et limitation des connexions.
+122 vérifications de bout en bout sur une base temporaire : authentification, cloisonnement entre étudiants, dépôt et validation, documents pré-signés, convention co-signée (encadrant et étudiant), carte provisoire, QR codes et détection de falsification, pièces jointes, workflow complet, notifications, profil, protections CSRF et limitation des connexions.
 
 ## Modifications apportées au front
 

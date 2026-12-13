@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nouvelle demande · Portail Scolarité</title>
+<title>Documents · Portail Scolarité</title>
 <link rel="stylesheet" href="assets/portail.css">
 <style>
   .nd-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-8); align-items: start; }
@@ -18,6 +18,9 @@
   .wizard-steps li.done + li::before, .wizard-steps li.done + li.on::before { background: var(--accent); }
   @media (max-width: 560px) { .wizard-steps .t { display: none; } .wizard-steps li.on .t { display: inline; } }
 
+  .group-title { font-size: 15px; margin: var(--space-6) 0 4px; }
+  .group-title:first-of-type { margin-top: 0; }
+  .group-help { font-size: var(--text-sm); color: var(--muted); margin-bottom: var(--space-3); }
   .types { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
   .type-card { position: relative; display: flex; flex-direction: column; gap: 6px; padding: var(--space-5); background: var(--surface); border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--border-soft); cursor: pointer; transition: box-shadow var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard); }
   .type-card:hover { box-shadow: 0 0 0 1px var(--ring-warm), var(--elev-raised); }
@@ -99,6 +102,15 @@
     .route .big { font-size: var(--text-xl); }
     .actions #prev { padding: 0 var(--space-3); }
   }
+  /* Signature de l'étudiant (convention de stage) */
+  .sig-block { margin-top: var(--space-6); padding-top: var(--space-5); border-top: 1px solid var(--border-soft); display: grid; gap: 10px; }
+  .sig-block .pad-wrap { position: relative; }
+  .sig-block .sig-pad { display: block; width: 100%; height: 180px; background: #fff; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1.5px var(--ring-warm); touch-action: none; cursor: crosshair; }
+  .sig-block .baseline { position: absolute; left: 22px; right: 22px; bottom: 44px; border-bottom: 1px dashed var(--border-soft); pointer-events: none; }
+  .sig-block .hint { position: absolute; left: 22px; bottom: 20px; font-size: 12px; color: var(--meta); pointer-events: none; }
+  .sig-block .sig-show { display: flex; align-items: center; min-height: 90px; padding: 10px 16px; background: #fff; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1.5px var(--ring-warm); }
+  .sig-block .sig-show img { max-height: 80px; max-width: 100%; }
+  .sig-block.invalid .sig-pad, .sig-block.invalid .sig-show { box-shadow: inset 0 0 0 1.5px var(--danger, #b42318); }
 </style>
 </head>
 <body>
@@ -106,7 +118,7 @@
 <main class="s-main" data-od-id="new-request">
   <div id="wizard">
     <div class="page-banner"><div>
-    <p class="eyebrow">Nouvelle demande</p>
+    <p class="eyebrow">Documents</p>
     <h1 data-od-id="new-request-title" id="title">Quel document vous faut-il ?</h1>
     </div></div>
     <ol class="wizard-steps" aria-label="Progression"><li id="st1" class="on"><span class="n">1</span><span class="t">Type de document</span></li><li id="st2"><span class="n">2</span><span class="t">Informations</span></li><li id="st3"><span class="n">3</span><span class="t">Vérification</span></li></ol>
@@ -115,7 +127,7 @@
       <form id="form" novalidate>
         <section id="step1" data-od-id="step-type">
           <p class="field-error hidden" id="type-err" role="alert" style="margin-bottom:var(--space-3);font-size:15px" data-od-id="type-error">Sélectionnez un type de document ci-dessous pour continuer.</p>
-          <div class="types" role="radiogroup" aria-label="Type de document" id="types"></div>
+          <div role="radiogroup" aria-label="Type de document" id="types"></div>
         </section>
         <section id="step2" class="hidden" data-od-id="step-fields">
           <div class="identity" data-od-id="identity-prefill">
@@ -125,7 +137,8 @@
           </div>
           <p class="field-help" style="margin:8px 0 var(--space-6)">Ces informations sont reprises automatiquement de votre dossier.</p>
           <div class="fields" id="fields"></div>
-          <div class="field full" style="margin-top:var(--space-5)">
+          <div class="sig-block hidden" id="sig-block" data-od-id="student-signature"></div>
+          <div class="field full" id="comment-wrap" style="margin-top:var(--space-5)">
             <label for="commentaire">Commentaire pour le service <span class="meta">(facultatif)</span></label>
             <textarea id="commentaire" rows="3" placeholder="Une précision utile au traitement"></textarea>
           </div>
@@ -157,16 +170,18 @@
 
   <section id="done" class="done hidden" data-od-id="submit-success">
     <div class="seal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
-    <h1>Demande envoyée</h1>
+    <h1 id="done-title">Demande envoyée</h1>
     <div class="ref mono" id="done-ref"></div>
     <p class="lead" id="done-text"></p>
     <div class="row wrap" style="justify-content:center;margin-top:var(--space-6)">
+      <span id="done-extra" class="row wrap" style="gap:var(--space-3);justify-content:center"></span>
       <a class="btn btn-primary" id="done-track" href="mes-demandes.html" data-od-id="btn-track">Suivre ma demande</a>
-      <a class="btn btn-secondary" href="nouvelle-demande.html">Faire une autre demande</a>
+      <a class="btn btn-secondary" href="nouvelle-demande.html">Autre document</a>
     </div>
   </section>
 </main>
 
+<script src="assets/signature.js"></script>
 <script src="assets/portail.js"></script>
 <script>
 (function () {
@@ -177,9 +192,20 @@
   $('#id-name').textContent = P.ME.name; $('#id-num').textContent = P.ME.id; $('#id-prog').textContent = P.ME.programme;
 
   // Étape 1 — cartes de type
-  $('#types').innerHTML = P.TYPES.map(t =>
+  // Documents pré-signés : téléchargés directement, sans demande ni validation d'un agent.
+  const isDirect = id => { const t = P.typeById(id); return !!(t && (t.instant || t.cosign)); };
+  // Selon les options choisies (relevé en anglais : traité par le service), le document peut ne plus être direct.
+  const directNow = () => !!typeId && (P.isInstant(typeId, data) || !!P.typeById(typeId).cosign);
+  function syncDirect() { $('#st3').classList.toggle('hidden', directNow()); $('#comment-wrap').classList.toggle('hidden', directNow()); }
+  const card = t =>
     '<label class="type-card" data-od-id="type-card-' + t.id + '"><input type="radio" name="type" value="' + t.id + '"><span class="tick" aria-hidden="true"></span>' +
-    '<h3>' + t.label + '</h3><p>' + t.desc + '</p><span class="type-foot"><span class="meta">' + P.SERVICES[t.service] + '</span><span class="sla-pill">' + t.sla + ' j ouvrés</span></span></label>').join('');
+    '<h3>' + t.label + '</h3><p>' + t.desc + '</p><span class="type-foot"><span class="meta">' + (isDirect(t.id) ? 'Signé par la direction' : P.SERVICES[t.service]) + '</span><span class="sla-pill">' + pill(t) + '</span></span></label>';
+  $('#types').innerHTML =
+    '<h2 class="group-title">Télécharger directement</h2><p class="group-help">Aucune demande à faire : remplissez les informations et le document signé se télécharge aussitôt.</p>' +
+    '<div class="types">' + P.TYPES.filter(t => isDirect(t.id)).map(card).join('') + '</div>' +
+    '<h2 class="group-title">Démarches traitées par un service</h2><p class="group-help">Ces documents demandent une intervention de l’école (carte physique, relevé en anglais).</p>' +
+    '<div class="types">' + P.TYPES.filter(t => !isDirect(t.id)).map(card).join('') + '</div>';
+  function pill(t) { return t.instant ? 'Téléchargement immédiat' : t.cosign ? 'Immédiat · + encadrant' : t.id === 'carte' ? 'Carte provisoire' : t.sla + ' j ouvrés'; }
   const pre = new URLSearchParams(location.search).get('type');
   document.querySelectorAll('input[name=type]').forEach(inp => {
     if (inp.value === pre) inp.checked = true;
@@ -188,15 +214,15 @@
 
   function pick(id) {
     $('#type-err').classList.add('hidden'); $('#types').classList.remove('need-pick');
-    if (typeId !== id) { typeId = id; data = P.defaultsFor(P.typeById(id)); files = {}; touched = false; renderFields(); }
+    if (typeId !== id) { typeId = id; data = P.defaultsFor(P.typeById(id)); files = {}; touched = false; renderFields(); renderSig(); }
     renderRoute(); updateBar();
   }
   function updateBar() {
     const t = typeId && P.typeById(typeId);
     $('#next').classList.toggle('is-idle', step === 1 && !t);
     $('#sel-sum').innerHTML = step === 1
-      ? (t ? '<b>' + t.label + '</b>Disponible vers le ' + P.fmtShort(P.dueOf({ type: typeId, data, createdAt: Date.now() })) : '<b>Aucun document choisi</b>Touchez une carte ci-dessus')
-      : '<b>' + t.label + '</b>Étape ' + step + ' sur 3';
+      ? (t ? '<b>' + t.label + '</b>' + (P.isInstant(typeId, data) ? 'Disponible immédiatement' : t.cosign ? 'Pré-signée · reste la signature de l’encadrant' : 'Disponible vers le ' + P.fmtShort(P.dueOf({ type: typeId, data, createdAt: Date.now() }))) : '<b>Aucun document choisi</b>Touchez une carte ci-dessus')
+      : '<b>' + t.label + '</b>' + (directNow() ? 'Document signé, sans attente' : 'Étape ' + step + ' sur 3');
   }
 
   // Étape 2 — champs adaptatifs
@@ -259,6 +285,56 @@
     renderRoute();
   }
 
+  // Signature de l'étudiant, saisie avec les informations du stage : elle figure sur la convention dès sa création.
+  let sigPad = null, sigMode = null, sigScan = null;
+  function renderSig() {
+    const t = typeId && P.typeById(typeId), box = $('#sig-block');
+    sigPad = null; sigScan = null;
+    if (!t || !t.studentSign) { box.classList.add('hidden'); box.innerHTML = ''; sigMode = null; return; }
+    const saved = P.state.me && P.state.me.signature;
+    sigMode = saved ? 'saved' : 'draw';
+    const chip = (v, label) => '<label class="chip"><input type="radio" name="sig-mode" value="' + v + '"' + (v === sigMode ? ' checked' : '') + '><span>' + label + '</span></label>';
+    box.innerHTML = '<span class="label">Votre signature<span class="req" aria-hidden="true">*</span></span>' +
+      '<span class="field-help">Elle figure sur la convention, dans la case « L’Etudiant stagiaire », à côté de celle de la direction.</span>' +
+      '<div class="chips" role="radiogroup" aria-label="Mode de signature">' + (saved ? chip('saved', 'Ma signature enregistrée') : '') + chip('draw', 'Signer à l’écran') + chip('scan', 'Importer une photo') + '</div>' +
+      (saved ? '<div data-sig="saved"><div class="sig-show"><img src="' + P.esc(saved.img) + '" alt="Votre signature enregistrée"></div></div>' : '') +
+      '<div data-sig="draw"><div class="pad-wrap"><canvas class="sig-pad" id="sig-pad" aria-label="Zone de signature : signez avec le doigt, un stylet ou la souris"></canvas><span class="baseline" aria-hidden="true"></span><span class="hint">Signez ici avec le doigt, un stylet ou la souris</span></div>' +
+      '<button type="button" class="btn btn-ghost btn-sm" id="sig-clear" style="justify-self:start">Effacer</button></div>' +
+      '<div data-sig="scan"><input type="file" id="sig-file" accept="image/png,image/jpeg"><span class="field-help">Photo de votre signature sur une feuille blanche : le fond est retiré automatiquement.</span><div class="sig-show" id="sig-scan-prev" style="margin-top:8px"><span class="meta">L’aperçu s’affichera ici.</span></div></div>' +
+      '<span class="field-error hidden" id="sig-err"></span>';
+    box.classList.remove('hidden');
+    showSigMode();
+  }
+  function showSigMode() {
+    const box = $('#sig-block'); if (!sigMode) return;
+    box.querySelectorAll('[data-sig]').forEach(el => el.classList.toggle('hidden', el.dataset.sig !== sigMode));
+    // Le canevas doit être visible pour prendre ses dimensions : créé à l'affichage de l'étape 2.
+    if (sigMode === 'draw' && !sigPad && $('#sig-pad') && $('#sig-pad').offsetWidth) {
+      sigPad = new Signature.SignaturePad($('#sig-pad'));
+      sigPad.onChange(() => { if (touched) validateSig(); });
+    }
+  }
+  function currentSig() {
+    if (sigMode === 'saved') return P.state.me && P.state.me.signature ? P.state.me.signature.img : null;
+    if (sigMode === 'draw') return sigPad && !sigPad.isEmpty() ? sigPad.toDataURL() : null;
+    return sigScan;
+  }
+  function validateSig(msg) {
+    const ok = !msg && !!currentSig(), err = $('#sig-err');
+    if (err) { err.textContent = ok ? '' : (msg || 'Votre signature est obligatoire pour la convention.'); err.classList.toggle('hidden', ok); }
+    $('#sig-block').classList.toggle('invalid', !ok);
+    return ok;
+  }
+  $('#sig-block').addEventListener('change', e => {
+    if (e.target.name === 'sig-mode') { sigMode = e.target.value; showSigMode(); if (touched) validateSig(); return; }
+    if (e.target.id === 'sig-file' && e.target.files[0]) {
+      Signature.cleanScan(e.target.files[0]).then(url => {
+        sigScan = url; $('#sig-scan-prev').innerHTML = '<img src="' + url + '" alt="Aperçu de votre signature">'; if (touched) validateSig();
+      }, err => { sigScan = null; $('#sig-scan-prev').innerHTML = '<span class="meta">L’aperçu s’affichera ici.</span>'; validateSig(err.message); });
+    }
+  });
+  $('#sig-block').addEventListener('click', e => { if (e.target.id === 'sig-clear' && sigPad) sigPad.clear(); });
+
   function validate() {
     const t = P.typeById(typeId); let ok = true;
     t.fields.filter(f => !f.showIf || f.showIf(data)).forEach(f => {
@@ -272,6 +348,7 @@
       if (wrap) wrap.classList.toggle('invalid', !!msg);
       if (msg) ok = false;
     });
+    if (t.studentSign && !validateSig()) ok = false;
     return ok;
   }
 
@@ -280,10 +357,25 @@
     $('.route').classList.toggle('is-empty', !typeId);
     if (!typeId) { $('#route').innerHTML = '<p class="body-muted body-sm">Choisissez un type de document : le service compétent et le délai de traitement s’afficheront ici.</p>'; return; }
     const t = P.typeById(typeId), fake = { type: typeId, data, createdAt: Date.now() };
+    syncDirect();
+    if (step === 2) { updateBar(); $('#next').textContent = P.isInstant(typeId, data) ? 'Télécharger le PDF' : t.cosign ? 'Générer la convention' : 'Continuer'; }
     const sla = P.slaOf(fake), files = t.fields.filter(f => f.type === 'file' && f.required && (!f.showIf || f.showIf(data)));
+    if (P.isInstant(typeId, data)) {
+      $('#route').innerHTML = '<dl><div><dt>Délivrance</dt><dd class="big">Immédiate</dd><dd class="meta" style="font-weight:400">Document pré-signé par la direction : remplissez les informations et téléchargez-le aussitôt.</dd></div>' +
+        '<div class="card-body-extra"><dt>Sécurité</dt><dd style="font-weight:400" class="body-sm">Signature électronique, cachet et QR code de vérification contre la falsification.</dd></div>' +
+        '<div class="flow card-body-extra" aria-label="Étapes"><span>Saisie</span>→<span>Prête</span></div></dl>';
+      return;
+    }
+    if (t.cosign) {
+      $('#route').innerHTML = '<dl><div><dt>Signature de la direction</dt><dd class="big">Pré-signée</dd><dd class="meta" style="font-weight:400">Il ne manque que la signature de votre encadrant pédagogique : vous lui envoyez la convention en PDF (ou, en option, un lien pour signer en ligne).</dd></div>' +
+        '<div class="card-body-extra"><dt>Justificatifs à joindre</dt><dd style="font-weight:400" class="body-sm">' + (files.length ? files.map(f => f.label).join('<br>') : 'Aucun') + '</dd></div>' +
+        '<div class="flow card-body-extra" aria-label="Étapes"><span>Saisie</span>→<span>Signature encadrant</span>→<span>Prête</span></div></dl>';
+      return;
+    }
     $('#route').innerHTML = '<dl><div><dt>Service destinataire</dt><dd>' + P.SERVICES[t.service] + '</dd></div>' +
       '<div><dt>Disponibilité estimée</dt><dd class="big">' + P.fmtShort(P.dueOf(fake)) + '</dd><dd class="meta" style="font-weight:400">Délai cible : ' + sla + ' jours ouvrés' + (t.extraSla && t.extraSla(data) ? ' (dont +' + t.extraSla(data) + ' j traduction)' : '') + '</dd></div>' +
       '<div class="card-body-extra"><dt>Justificatifs à joindre</dt><dd style="font-weight:400" class="body-sm">' + (files.length ? files.map(f => f.label).join('<br>') : 'Aucun') + '</dd></div>' +
+      (typeId === 'carte' ? '<div><dt>En attendant</dt><dd style="font-weight:400" class="body-sm">Une carte étudiante numérique provisoire, avec QR code, vous est délivrée dès l’envoi de la demande.</dd></div>' : '') +
       '<div class="flow card-body-extra" aria-label="Étapes du workflow"><span>Soumise</span>→<span>En cours</span>→<span>Prête</span></div></dl>';
   }
 
@@ -293,8 +385,9 @@
     ['#st1', '#st2', '#st3'].forEach((s, i) => { $(s).className = i + 1 < n ? 'done' : i + 1 === n ? 'on' : ''; });
     $('#title').textContent = n === 1 ? 'Quel document vous faut-il ?' : n === 2 ? P.typeById(typeId).label : 'Vérifiez avant d’envoyer';
     $('#prev').classList.toggle('hidden', n === 1);
+    if (n === 2) showSigMode();
     updateBar();
-    $('#next').textContent = n === 3 ? 'Envoyer la demande' : 'Continuer';
+    $('#next').textContent = n === 3 ? 'Envoyer la demande' : n === 2 && P.isInstant(typeId, data) ? 'Télécharger le PDF' : n === 2 && P.typeById(typeId).cosign ? 'Générer la convention' : 'Continuer';
     if (n === 3) {
       const t = P.typeById(typeId);
       $('#rv-title').textContent = t.label;
@@ -324,19 +417,53 @@
       }
       go(2);
     }
-    else if (step === 2) { touched = true; if (validate()) go(3); else { const first = document.querySelector('.field.invalid input, .field.invalid select, .field.invalid textarea'); first && first.focus(); } }
+    else if (step === 2) {
+      touched = true;
+      if (!validate()) { const first = document.querySelector('.field.invalid input, .field.invalid select, .field.invalid textarea'); first && first.focus(); return; }
+      if (directNow()) finish(); else go(3);
+    }
     else {
       if (!$('#certify').checked) { $('#certify-err').classList.remove('hidden'); return; }
       const c = $('#commentaire').value.trim(); if (c) data.commentaire = c;
+      finish();
+    }
+  }
+  function finish() {
       submitted = true;
       let req;
-      try { req = P.createRequest(typeId, data, files); } catch (err) { submitted = false; return; }
+      const sig = P.typeById(typeId).studentSign && sigMode !== 'saved' ? { signature: currentSig() } : {};
+      try { req = P.createRequest(typeId, data, files, sig); } catch (err) { submitted = false; return; }
       $('#wizard').classList.add('hidden'); $('#done').classList.remove('hidden');
       $('#done-ref').textContent = req.id;
       $('#done-text').textContent = 'Votre demande a été transmise automatiquement à ' + P.SERVICES[req.service] + '. Disponibilité estimée le ' + P.fmtDate(P.dueOf(req)) + '. Vous serez notifié·e à chaque changement de statut.';
       $('#done-track').href = 'mes-demandes.html?id=' + req.id;
+      $('#done-extra').innerHTML = '';
+      if (req.status === 'prete' && P.hasDocument(req)) {
+        // Téléchargement lancé tout de suite (même clic : pas de blocage des fenêtres).
+        window.open(P.documentURL(req) + '&telecharger=1', '_blank', 'noopener');
+        $('#done-title').textContent = 'Votre document se télécharge';
+        $('#done-text').textContent = 'Document signé par la direction, avec un QR code qui permet à tout destinataire d’en vérifier l’authenticité. Si le téléchargement n’a pas démarré, utilisez le bouton ci-dessous. Vous le retrouvez à tout moment dans « Mes demandes ».';
+        $('#done-extra').innerHTML = '<a class="btn btn-dark" href="' + P.documentURL(req) + '&telecharger=1" target="_blank" rel="noopener" data-od-id="btn-done-download">' + P.ICON.download + 'Télécharger le PDF</a><a class="btn btn-secondary" href="' + P.documentURL(req) + '" target="_blank" rel="noopener">Ouvrir le document</a>';
+        $('#done-track').className = 'btn btn-ghost'; $('#done-track').textContent = 'Voir dans mes demandes';
+      } else if (req.cosign) {
+        $('#done-title').textContent = 'Convention pré-signée';
+        const enc = req.cosign.name || 'votre encadrant pédagogique';
+        if (req.studentSign) {
+          // Signature du profil apposée d'office : la convention est prête à être envoyée.
+          $('#done-text').textContent = 'La convention porte la signature de la direction et la vôtre. Il ne manque que celle de ' + enc + ' : téléchargez-la en PDF et envoyez-la-lui.';
+          $('#done-extra').innerHTML = '<a class="btn btn-dark" href="' + P.documentURL(req) + '&telecharger=1" target="_blank" rel="noopener" data-od-id="btn-done-convention">' + P.ICON.download + 'Télécharger la convention (PDF)</a><a class="btn btn-secondary" href="' + P.documentURL(req) + '" target="_blank" rel="noopener">Ouvrir la convention</a>';
+          $('#done-track').className = 'btn btn-ghost'; $('#done-track').textContent = 'Voir dans mes demandes';
+        } else {
+          $('#done-text').textContent = 'La direction a signé votre convention. Elle doit aussi porter votre signature : créez-la dans votre profil, puis signez la convention depuis « Mes demandes » avant de l’envoyer à ' + enc + '.';
+          $('#done-extra').innerHTML = '<a class="btn btn-dark" href="profil.html#signature" data-od-id="btn-done-create-signature">Créer ma signature</a>';
+          $('#done-track').className = 'btn btn-secondary'; $('#done-track').textContent = 'Signer dans mes demandes';
+        }
+      } else if (P.hasTempCard(req)) {
+        $('#done-text').textContent += ' En attendant votre nouvelle carte, une carte étudiante provisoire est disponible dès maintenant.';
+        $('#done-extra').innerHTML = '<a class="btn btn-dark" href="' + P.cardURL(req) + '" target="_blank" rel="noopener" data-od-id="btn-done-card">Afficher ma carte provisoire</a>';
+        $('#done-track').className = 'btn btn-secondary';
+      }
       document.querySelectorAll('.s-tabbar').forEach(n => n.remove()); P.mountStudent('nouvelle');
-    }
   }
   $('#certify').addEventListener('change', () => $('#certify-err').classList.add('hidden'));
 

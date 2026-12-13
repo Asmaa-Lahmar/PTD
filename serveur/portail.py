@@ -14,6 +14,7 @@ préférences, coordonnées et pièces justificatives.
 from __future__ import annotations
 
 import argparse
+import base64
 import email.parser
 import email.policy
 import hashlib
@@ -36,6 +37,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import documents  # noqa: E402  (modèles de documents ENSA Khouribga)
+import qr  # noqa: E402  (QR codes de vérification)
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get('PORTAIL_DATA', Path(__file__).resolve().parent / 'donnees'))
@@ -62,17 +64,15 @@ def F(id, label, type, **kw):
 
 
 TYPES = {
-    'attestation': dict(label='Attestation de scolarité', service='centrale', sla=2, signature=True, fields=[
+    'attestation': dict(label='Attestation de scolarité', service='centrale', sla=2, signature=True, instant=True, fields=[
         F('annee', 'Année universitaire', 'select', options=ANNEES, required=True, default=ANNEES[0]),
         F('motif', 'Motif', 'radio', options=['Bourse (Minhaty)', 'Internat / cité universitaire', 'AMO étudiants (AMOE)', 'Allocations familiales', 'Employeur', 'Autre'], required=True, default='Bourse (Minhaty)'),
         F('motif_autre', 'Précisez le motif', 'text', required=True, show=lambda d: d.get('motif') == 'Autre'),
-        F('format', 'Format', 'radio', options=['Numérique (PDF signé)', 'Papier'], required=True, default='Numérique (PDF signé)'),
-        F('exemplaires', 'Nombre d’exemplaires', 'number', min=1, max=3, default=1, show=lambda d: d.get('format') == 'Papier'),
-        F('retrait', 'Mode de remise', 'radio', options=['Retrait au guichet', 'Envoi postal'], required=True, default='Retrait au guichet', show=lambda d: d.get('format') == 'Papier'),
-        F('adresse', 'Adresse postale', 'textarea', required=True, show=lambda d: d.get('format') == 'Papier' and d.get('retrait') == 'Envoi postal'),
-        F('signature_electronique', 'Demander la signature électronique', 'switch', default=True, help='Document signé électroniquement par la direction (cachet, date, code de vérification) et téléchargeable en PDF. Sans cette option : signature manuscrite et cachet.', show=lambda d: d.get('format') != 'Papier'),
     ]),
-    'releve': dict(label='Relevé de notes', service='composante', sla=5, signature=True, extra=lambda d: 2 if d.get('langue') == 'Anglais' else 0, fields=[
+    # Relevé en français signé électroniquement : délivré immédiatement. En anglais (visa des relations
+    # internationales) ou avec signature manuscrite : traité par le service.
+    'releve': dict(label='Relevé de notes', service='composante', sla=5, signature=True,
+                   instant=lambda d: d.get('langue') != 'Anglais' and d.get('signature_electronique') is not False, extra=lambda d: 2 if d.get('langue') == 'Anglais' else 0, fields=[
         F('annee', 'Année universitaire', 'select', options=ANNEES, required=True, default=ANNEES[1]),
         F('semestres', 'Semestres concernés', 'checkbox', options=['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10'], required=True, default=[]),
         F('session', 'Session', 'radio', options=['Session normale', 'Session de rattrapage'], required=True, default='Session normale'),
@@ -81,15 +81,12 @@ TYPES = {
         F('signature_electronique', 'Demander la signature électronique', 'switch', default=True, help='Document signé électroniquement par la direction (cachet, date, code de vérification) et téléchargeable en PDF. Sans cette option : signature manuscrite et cachet.'),
         F('cachet', 'Avec cachet et signature originale', 'switch', default=True, show=lambda d: not d.get('signature_electronique')),
     ]),
-    'reussite': dict(label='Attestation de réussite', service='diplomes', sla=7, signature=True, fields=[
+    'reussite': dict(label='Attestation de réussite', service='diplomes', sla=7, signature=True, instant=True, fields=[
         F('diplome', 'Diplôme', 'select', options=['Diplôme d’Ingénieur d’État', 'Validation des Années Préparatoires Intégrées (API)', 'Master Informatique et Mathématiques pour la Science des Données'], required=True, default='Diplôme d’Ingénieur d’État'),
         F('annee', 'Année d’obtention', 'select', options=ANNEES, required=True, default=ANNEES[1]),
         F('parcours', 'Filière / spécialité', 'text', required=True),
-        F('parchemin', 'Demander aussi le parchemin du diplôme', 'switch', default=False),
-        F('piece', 'Pièce d’identité (recto/verso)', 'file', required=True, show=lambda d: bool(d.get('parchemin'))),
-        F('signature_electronique', 'Demander la signature électronique', 'switch', default=True, help='Document signé électroniquement par la direction (cachet, date, code de vérification) et téléchargeable en PDF. Sans cette option : signature manuscrite et cachet.'),
     ]),
-    'convention': dict(label='Convention de stage', service='stages', sla=5, signature=True, fields=[
+    'convention': dict(label='Convention de stage', service='stages', sla=5, signature=True, cosign=True, student_sign=True, fields=[
         F('type_stage', 'Type de stage', 'select', options=documents.STAGE_TYPES, required=True, default='Stage d’ingénieur adjoint'),
         F('organisme', 'Organisme d’accueil', 'text', required=True),
         F('adresse_org', 'Adresse de l’organisme', 'text', required=True),
@@ -98,16 +95,16 @@ TYPES = {
         F('fonction_rep', 'Fonction du représentant', 'text', required=False),
         F('tuteur', 'Tuteur en entreprise', 'text', required=True),
         F('tuteur_email', 'E-mail du tuteur', 'email', required=True),
-        F('encadrant', 'Encadrant pédagogique (ENSA)', 'text', required=False),
+        F('encadrant', 'Encadrant pédagogique (ENSA)', 'text', required=True),
+        F('encadrant_email', 'E-mail de l’encadrant pédagogique', 'email', required=False),
         F('theme', 'Thème du stage', 'text', required=False),
         F('debut', 'Date de début', 'date', required=True),
         F('fin', 'Date de fin', 'date', required=True),
         F('etranger', 'Stage à l’étranger', 'switch', default=False),
         F('pays', 'Pays', 'text', required=True, show=lambda d: bool(d.get('etranger'))),
         F('assurance', 'Attestation d’assurance rapatriement', 'file', required=True, show=lambda d: bool(d.get('etranger'))),
-        F('signature_electronique', 'Demander la signature électronique', 'switch', default=True, help='Document signé électroniquement par la direction (cachet, date, code de vérification) et téléchargeable en PDF. Sans cette option : signature manuscrite et cachet.'),
     ]),
-    'recommandation': dict(label='Recommandation de stage', service='stages', sla=2, signature=True, fields=[
+    'recommandation': dict(label='Recommandation de stage', service='stages', sla=2, signature=True, instant=True, fields=[
         F('civilite_dest', 'Destinataire', 'radio', options=['Monsieur', 'Madame'], required=True, default='Monsieur'),
         F('fonction_dest', 'Fonction du destinataire', 'text', required=True),
         F('organisme', 'Organisme d’accueil', 'text', required=True),
@@ -115,7 +112,6 @@ TYPES = {
         F('type_stage', 'Type de stage', 'select', options=documents.STAGE_TYPES, required=True, default='Stage d’ingénieur adjoint'),
         F('debut', 'Date de début', 'date', required=True),
         F('fin', 'Date de fin', 'date', required=True),
-        F('signature_electronique', 'Demander la signature électronique', 'switch', default=True, help='Document signé électroniquement par la direction (cachet, date, code de vérification) et téléchargeable en PDF. Sans cette option : signature manuscrite et cachet.'),
     ]),
     'carte': dict(label='Duplicata de carte étudiante', service='accueil', sla=3, fields=[
         F('raison', 'Raison', 'radio', options=['Perte', 'Vol', 'Carte abîmée'], required=True, default='Perte'),
@@ -147,6 +143,18 @@ def needs_signature(type_id, data):
         return bool(data['signature_electronique'])
     # Demandes antérieures à l'option : signature électronique sauf attestation papier.
     return data.get('format') != 'Papier'
+def is_instant(type_id, data):
+    """Document pré-signé délivré immédiatement, sans demande ni agent.
+    Les options papier et parchemin n'existent plus ; elles ne restent prises en compte que pour les demandes anciennes."""
+    if isinstance(data, str):
+        data = json.loads(data or '{}')
+    instant = TYPES.get(type_id, {}).get('instant')
+    if callable(instant):
+        instant = instant(data)
+    return bool(instant) and data.get('format') != 'Papier' and not data.get('parchemin')
+
+
+CARD_DAYS = 30  # durée maximale de validité de la carte étudiante provisoire
 EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 NAME_RE = re.compile(r'^[^<>&"\'\x00-\x1f]{2,80}$')
 
@@ -217,7 +225,8 @@ CREATE TABLE IF NOT EXISTS users (
   active INTEGER NOT NULL DEFAULT 1,
   prefs TEXT NOT NULL DEFAULT '{"email":true,"sms":false,"push":true}',
   profile TEXT,
-  etat_civil TEXT
+  etat_civil TEXT,
+  signature TEXT
 );
 CREATE TABLE IF NOT EXISTS requests (
   id TEXT PRIMARY KEY,
@@ -230,7 +239,8 @@ CREATE TABLE IF NOT EXISTS requests (
   agent_id INTEGER REFERENCES users(id),
   closed_at INTEGER,
   last_reminder_at INTEGER,
-  signature TEXT
+  signature TEXT,
+  cosign TEXT
 );
 CREATE INDEX IF NOT EXISTS requests_student ON requests(student_id);
 CREATE TABLE IF NOT EXISTS history (
@@ -292,6 +302,11 @@ def db():
             _conn.execute('ALTER TABLE users ADD COLUMN etat_civil TEXT')
         if 'signature' not in {row[1] for row in _conn.execute('PRAGMA table_info(requests)')}:  # base antérieure à la signature électronique
             _conn.execute('ALTER TABLE requests ADD COLUMN signature TEXT')
+        if 'cosign' not in {row[1] for row in _conn.execute('PRAGMA table_info(requests)')}:  # signatures de l'encadrant et de l'étudiant
+            _conn.execute('ALTER TABLE requests ADD COLUMN cosign TEXT')
+        if 'signature' not in {row[1] for row in _conn.execute('PRAGMA table_info(users)')}:  # signature personnelle de l'étudiant
+            _conn.execute('ALTER TABLE users ADD COLUMN signature TEXT')
+        _conn.execute('INSERT OR IGNORE INTO meta(key, value) VALUES(?, ?)', ('sign_key', secrets.token_hex(32)))
     return _conn
 
 
@@ -325,15 +340,58 @@ def sign_request(c, r, at, applied_by):
     Le code de vérification est un HMAC-SHA256 (clé propre à l'installation) du contenu
     signé : référence, type, données saisies, étudiant, signataire et horodatage. Toute
     modification ultérieure de la demande invalide la signature (voir verify_signature)."""
-    key = meta_get('sign_key')
-    if not key:
-        key = secrets.token_hex(32)
-        meta_set(c, 'sign_key', key)
+    key = sign_key(c)
     mention, qualite, nom = documents.SIGNATAIRE
     sig = {'name': nom, 'title': qualite, 'mention': mention, 'at': at, 'by': applied_by}
     sig['code'] = signature_code(key, r, sig)
     c.execute('UPDATE requests SET signature = ? WHERE id = ?', (json.dumps(sig, ensure_ascii=False), r['id']))
     return sig
+
+
+def sign_key(c=None):
+    """Clé HMAC propre à l'installation (créée à l'ouverture de la base)."""
+    return meta_get('sign_key')
+
+
+def _code(msg, n=20):
+    digest = hmac.new(bytes.fromhex(sign_key()), msg.encode(), hashlib.sha256).hexdigest().upper()[:n]
+    return '-'.join(digest[k:k + 4] for k in range(0, n, 4))
+
+
+def doc_code(r):
+    """Code d'authenticité d'un document délivré sans signature électronique (contenu scellé)."""
+    return _code('|'.join(['doc', r['id'], r['type'], r['data'], str(r['student_id'])]))
+
+
+def card_code(r):
+    """Code de la carte étudiante provisoire liée à une demande de duplicata."""
+    return _code('|'.join(['carte', r['id'], str(r['student_id']), str(r['created_at'])]))
+
+
+def cosign_token(rid):
+    """Jeton du lien de signature envoyé à l'encadrant pédagogique (128 bits, non devinable)."""
+    return hmac.new(bytes.fromhex(sign_key()), ('encadrant|' + rid).encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def party_code(rid, role, img, at):
+    """Code d'une signature manuscrite numérisée (encadrant ou étudiant) apposée sur une demande."""
+    return _code('|'.join(['cosign', rid, role, hashlib.sha256(img.encode()).hexdigest(), str(at)]))
+
+
+def cosign_of(r):
+    """Signatures complémentaires vérifiées : {'encadrant': {...}, 'etudiant': {...}} (entrées altérées ignorées)."""
+    try:
+        raw = json.loads(r['cosign'] or '{}')
+    except (TypeError, ValueError):
+        return {}
+    return {role: v for role, v in raw.items()
+            if isinstance(v, dict) and hmac.compare_digest(v.get('code', ''), party_code(r['id'], role, v.get('img', ''), v.get('at')))}
+
+
+def verification_code(r):
+    """Code imprimé (et encodé dans le QR) sur un document délivré."""
+    sig = verify_signature(r)
+    return sig['code'] if sig else doc_code(r)
 
 
 def signature_code(key, r, sig):
@@ -347,16 +405,19 @@ def verify_signature(r):
     if not r['signature']:
         return None
     sig = json.loads(r['signature'])
-    key = meta_get('sign_key')
+    key = sign_key()
     return sig if key and hmac.compare_digest(sig.get('code', ''), signature_code(key, r, sig)) else None
 
 
 def backfill_signatures():
-    """Demandes déjà prêtes avant l'introduction de la signature : signées à leur date de clôture."""
+    """Demandes déjà prêtes avant l'introduction de la signature : signées à leur date de clôture.
+    Conventions en attente de signature : pré-signées par la direction."""
     with tx() as c:
         for r in c.execute("SELECT * FROM requests WHERE status = 'prete' AND signature IS NULL").fetchall():
             if needs_signature(r['type'], r['data']):
                 sign_request(c, r, r['closed_at'] or now_ms(), 'Reprise des données')
+        for r in c.execute("SELECT * FROM requests WHERE status = 'a_signer' AND type = 'convention' AND signature IS NULL").fetchall():
+            sign_request(c, r, now_ms(), 'Pré-signature automatique')
 
 
 class ApiError(Exception):
@@ -436,6 +497,30 @@ def create_demo_accounts(c):
     return lines
 
 
+def demo_signature_png(seed):
+    """Paraphe manuscrit factice (PNG en data URL) pour les conventions signées des données de démonstration."""
+    import math
+    import struct
+    import zlib
+    w, h = 220, 70
+    rr = random.Random(seed)
+    amp = [rr.uniform(6, 16) for _ in range(3)]
+    freq = [rr.uniform(.04, .11) for _ in range(3)]
+    px = bytearray(b'\xff' * (w * h))
+    for x in range(12, w - 12):
+        y = h / 2 + sum(amp[i] * math.sin(freq[i] * x + i * 1.7) for i in range(3)) / 2
+        for dy in (-1, 0, 1):
+            yy = int(y) + dy
+            if 0 <= yy < h:
+                px[yy * w + x] = 35
+    raw = b''.join(b'\x00' + bytes(px[y * w:(y + 1) * w]) for y in range(h))
+
+    def chunk(tag, data):
+        return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+    png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 0, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+    return 'data:image/png;base64,' + base64.b64encode(png).decode()
+
+
 def seed_requests(c):
     """Jeu de données de démonstration (même scénario que l'ancien prototype navigateur)."""
     c.execute('DELETE FROM notifications'); c.execute('DELETE FROM history'); c.execute('DELETE FROM files'); c.execute('DELETE FROM requests')
@@ -447,7 +532,7 @@ def seed_requests(c):
     agent_names = [a['name'] for a in DEMO_AGENTS if a['name'] in agents] or list(agents)
     others = [dict(row) for row in c.execute("SELECT id, name FROM users WHERE role='etudiant' AND password IS NULL")]
     seq = 300
-    weights = [('attestation', .30), ('releve', .22), ('convention', .16), ('recommandation', .10), ('reussite', .12), ('carte', .10)]
+    weights = [('attestation', .26), ('releve', .30), ('convention', .14), ('recommandation', .08), ('reussite', .10), ('carte', .12)]
 
     def pick_type():
         x, acc = r.random(), 0
@@ -463,8 +548,12 @@ def seed_requests(c):
             d['signature_electronique'] = False
         if tid == 'releve':
             d['semestres'] = ['S5', 'S6'] if r.random() > .5 else ['S7']
+            if r.random() < .45:  # relevé en anglais : traité par le service (visa des relations internationales)
+                d.update(langue='Anglais', destinataire=r.choice(['Université Laval (Québec)', 'Politecnico di Milano', 'Université de Montréal', 'TU Munich']))
         if tid == 'reussite':
             d['parcours'] = r.choice(FILIERES)
+        if tid == 'convention':
+            d['encadrant'] = r.choice(['Pr. Hamza Khalfi', 'Pr. Nadia Benmoussa', 'Pr. Rachid Ait Ali'])
         if tid in ('convention', 'recommandation'):
             org, ville = r.choice([('OCP Group', 'Khouribga'), ('Capgemini Maroc', 'Casablanca'), ('CGI Maroc', 'Rabat'), ('Maroc Telecom', 'Rabat'),
                                    ('ONEE', 'Casablanca'), ('Inwi', 'Casablanca'), ('Lydec', 'Casablanca')])
@@ -495,6 +584,44 @@ def seed_requests(c):
             c.execute('INSERT INTO history(request_id, status, auto, at, by_name, by_id, note) VALUES(?,?,?,?,?,?,?)', (rid, st, auto, at, by, agents.get(by), note))
         if status == 'prete' and needs_signature(tid, data):
             sign_request(c, c.execute('SELECT * FROM requests WHERE id = ?', (rid,)).fetchone(), closed, agent)
+        elif status == 'a_signer' and tid == 'convention':
+            sign_request(c, c.execute('SELECT * FROM requests WHERE id = ?', (rid,)).fetchone(), hist[-1][2], 'Pré-signature automatique')
+        return rid
+
+    def new_row(tid, student, data, created, status, agent=None, closed=None):
+        nonlocal seq
+        seq += 1
+        rid = f'DEM-{datetime.fromtimestamp(now / 1000).year}-{seq:04d}'
+        c.execute('INSERT INTO requests(id, type, service, student_id, data, created_at, status, agent_id, closed_at) VALUES(?,?,?,?,?,?,?,?,?)',
+                  (rid, tid, TYPES[tid]['service'], student['id'], json.dumps(data, ensure_ascii=False), created, status, agents.get(agent), closed))
+        add_history(c, rid, 'soumise', created, student['name'], student['id'])
+        return rid
+
+    def row_of(rid):
+        return c.execute('SELECT * FROM requests WHERE id = ?', (rid,)).fetchone()
+
+    def auto_deliver(tid, student, data, created):
+        """Document pré-signé : délivré une seconde après la saisie, sans agent (comme create_request)."""
+        at = created + 1000
+        rid = new_row(tid, student, data, created, 'prete', None, at)
+        sig = sign_request(c, row_of(rid), at, 'Délivrance automatique')
+        add_history(c, rid, 'prete', at, 'Flux automatique', None,
+                    f'Document pré-signé délivré automatiquement. {SIGNED_NOTE} par {sig["name"]} · code {sig["code"]}.')
+        return rid
+
+    def presigned_convention(student, data, created, signed_at=None):
+        """Convention pré-signée par la direction ; signée ensuite par l'encadrant si signed_at est donné."""
+        at = created + 1000
+        rid = new_row('convention', student, data, created, 'a_signer')
+        sign_request(c, row_of(rid), at, 'Pré-signature automatique')
+        add_history(c, rid, 'a_signer', at, 'Flux automatique', None,
+                    f'Convention pré-signée par la direction. En attente de la signature de l’encadrant pédagogique ({data.get("encadrant", "")}).')
+        if signed_at:
+            name = data.get('encadrant') or 'Encadrant pédagogique'
+            img = demo_signature_png(rid)
+            cos = {'encadrant': {'name': name, 'img': img, 'at': signed_at, 'code': party_code(rid, 'encadrant', img, signed_at)}}
+            c.execute("UPDATE requests SET status='prete', closed_at=?, cosign=? WHERE id=?", (signed_at, json.dumps(cos, ensure_ascii=False), rid))
+            add_history(c, rid, 'prete', signed_at, name, None, f'Signée par l’encadrant pédagogique ({name}). Convention complète, {SIGNED_NOTE.lower()} par la direction.')
         return rid
 
     for _ in range(64):
@@ -506,6 +633,13 @@ def seed_requests(c):
         if not student:
             break
         data = demo_data(tid)
+        if is_instant(tid, data):
+            auto_deliver(tid, student, data, created)
+            continue
+        if TYPES[tid].get('cosign'):
+            signed = age >= 3 and r.random() < .8
+            presigned_convention(student, data, created, created + int((1 + r.random() * min(age - 1, 10)) * DAY) if signed else None)
+            continue
         sla = sla_of(tid, data)
         agent = r.choice(agent_names)
         take_at = min(now - 3_600_000, add_business_days(created, 1) - int(r.random() * 20) * 3_600_000)
@@ -562,19 +696,23 @@ def seed_requests(c):
         rid = insert(tid, dict(me), data, created, status, agent, closed, hist)
         return rid, created, hist
 
-    a, ac, ah = mine('attestation', 9, [('en_cours', 20, 'Samira Haddad'), ('prete', 26, 'Samira Haddad', 'Votre attestation signée est disponible en téléchargement.')], {'motif': 'Bourse (Minhaty)'})
-    b, bc, bh = mine('reussite', 21, [('en_cours', 30, 'Nadia Tazi'), ('refusee', 52, 'Nadia Tazi', 'Les délibérations du jury de fin de cycle ingénieur ne sont pas encore prononcées. Vous pourrez redéposer la demande après le jury de juillet.')], {'diplome': 'Diplôme d’Ingénieur d’État', 'parcours': 'Génie Informatique'})
-    cc_, ccc, chh = mine('releve', 4, [('en_cours', 22, 'Karim Bennani'), ('info_requise', 30, 'Karim Bennani', 'Souhaitez-vous le relevé de la session normale ou celui intégrant le rattrapage du S7 ? Merci de préciser.')], {'semestres': ['S7'], 'annee': ANNEES[1]})
-    d, dc, dh = mine('convention', 2, [('en_cours', 18, 'Hamid Ouazzani'), ('a_signer', 30, 'Hamid Ouazzani')], {'organisme': 'OCP Group — site de Khouribga', 'adresse_org': 'Avenue Hassan II - Khouribga Maroc', 'tel_org': '0523 491 515', 'tuteur': 'Mme Chraibi', 'tuteur_email': 'l.chraibi@ocpgroup.ma', 'encadrant': 'Pr. Hamza Khalfi', 'theme': 'Tableau de bord de suivi de la production', 'debut': '2027-01-11', 'fin': '2027-04-30'})
-    notif(b, bc + 60000, 'soumise', 'Demande reçue', 'Votre demande d’attestation de réussite a été transmise au Bureau des diplômes.', True)
-    notif(b, bh[-1][2], 'refusee', 'Demande refusée', 'Attestation de réussite : ' + bh[-1][4], True)
-    notif(a, ac + 60000, 'soumise', 'Demande reçue', 'Votre demande d’attestation de scolarité a été transmise au Service de la scolarité.', True)
-    notif(a, ah[-1][2], 'prete', 'Document prêt', 'Votre attestation de scolarité est disponible en téléchargement.', True)
-    notif(cc_, ccc + 60000, 'soumise', 'Demande reçue', 'Votre demande de relevé de notes a été transmise au Service des examens.', True)
+    me = dict(me)
+    # Documents pré-signés : téléchargés aussitôt.
+    ac = now - 21 * DAY - 3 * 3_600_000
+    a = auto_deliver('attestation', me, {**defaults_for('attestation'), 'motif': 'Bourse (Minhaty)'}, ac)
+    bc = now - 9 * DAY - 5 * 3_600_000
+    b = auto_deliver('releve', me, {**defaults_for('releve'), 'semestres': ['S5', 'S6'], 'annee': ANNEES[1]}, bc)
+    # Relevé en anglais : traité par le Service des examens, complément demandé.
+    cc_, ccc, chh = mine('releve', 4, [('en_cours', 22, 'Karim Bennani'), ('info_requise', 30, 'Karim Bennani', 'Souhaitez-vous le relevé de la session normale ou celui intégrant le rattrapage du S7 ? Merci de préciser.')],
+                         {'semestres': ['S7'], 'annee': ANNEES[1], 'langue': 'Anglais', 'destinataire': 'Université Laval (Québec)'})
+    # Convention : pré-signée par la direction, en attente de l'encadrant.
+    dc = now - 2 * DAY - 3 * 3_600_000
+    d = presigned_convention(me, {**defaults_for('convention'), 'organisme': 'OCP Group — site de Khouribga', 'adresse_org': 'Avenue Hassan II - Khouribga Maroc', 'tel_org': '0523 491 515', 'tuteur': 'Mme Chraibi', 'tuteur_email': 'l.chraibi@ocpgroup.ma', 'encadrant': 'Pr. Hamza Khalfi', 'theme': 'Tableau de bord de suivi de la production', 'debut': '2027-01-11', 'fin': '2027-04-30'}, dc)
+    notif(a, ac + 1000, 'prete', 'Document prêt', 'Attestation de scolarité : document signé disponible en téléchargement.', True)
+    notif(b, bc + 1000, 'prete', 'Document prêt', 'Relevé de notes : document signé disponible en téléchargement.', True)
+    notif(cc_, ccc + 60000, 'soumise', 'Demande reçue', 'Relevé de notes (anglais) : transmis au Service des examens.', True)
     notif(cc_, chh[-1][2], 'info_requise', 'Information complémentaire requise', 'Relevé de notes : ' + chh[-1][4], False)
-    notif(d, dc + 60000, 'soumise', 'Demande reçue', 'Votre convention de stage a été transmise au Centre de carrière – stages.', True)
-    notif(d, dh[0][2], 'en_cours', 'Prise en charge', 'Hamid Ouazzani (Centre de carrière – stages) traite votre convention de stage.', True)
-    notif(d, dh[-1][2], 'a_signer', 'En attente de signature', 'Convention de stage : document établi, en attente de la signature électronique de la direction.', False)
+    notif(d, dc + 1000, 'a_signer', 'Convention pré-signée', 'Convention de stage : pré-signée par la direction. Transmettez le lien de signature à votre encadrant pédagogique depuis « Mes demandes ».', False)
     meta_set(c, 'seq', seq)
 
 
@@ -630,12 +768,39 @@ def serialize_requests(where, params, viewer_role):
             'agent': r['a_name'], 'closedAt': r['closed_at'], 'lastReminderAt': r['last_reminder_at'],
             'history': hist.get(r['id'], []), 'files': files.get(r['id'], []),
             'needsSignature': needs_signature(r['type'], r['data']), 'signature': public_signature(r),
+            # Délivrée sans agent (une demande traitée par un service avant la délivrance immédiate ne l'est pas).
+            'instant': is_instant(r['type'], r['data']) and not r['a_name'], 'verifyCode': public_verify_code(r),
+            **cosign_view(r, viewer_role),
         })
     return out
 
 
+def public_verify_code(r):
+    if r['status'] == 'prete' and documents.has_document(r['type'], json.loads(r['data'])):
+        return verification_code(r)
+    if r['type'] == 'carte' and r['status'] in OPEN:
+        return card_code(r)
+    return None
+
+
+def cosign_view(r, viewer_role):
+    """Signatures de l'encadrant et de l'étudiant, et lien de signature (convention)."""
+    t = TYPES.get(r['type'], {})
+    if not (t.get('cosign') or t.get('student_sign')):
+        return {}
+    signed = cosign_of(r)
+    view = {'studentSign': {'at': signed['etudiant']['at']} if 'etudiant' in signed else None}
+    if t.get('cosign'):
+        data = json.loads(r['data'])
+        enc = signed.get('encadrant')
+        view['cosign'] = {'name': data.get('encadrant') or '', 'email': data.get('encadrant_email') or '',
+                          'signedAt': enc['at'] if enc else None, 'signedBy': enc['name'] if enc else None,
+                          'url': ('/signer.html?ref=' + quote(r['id']) + '&t=' + cosign_token(r['id'])) if r['status'] == 'a_signer' else None}
+    return view
+
+
 def public_signature(r):
-    sig = verify_signature(r) if r['status'] == 'prete' else None
+    sig = verify_signature(r) if r['status'] in ('prete', 'a_signer') else None
     return {k: sig[k] for k in ('name', 'title', 'at', 'code')} if sig else None
 
 
@@ -647,7 +812,8 @@ def state_for(user):
         prefs = json.loads(user['prefs'])
         base.update(
             me={'id': user['student_no'], 'name': user['name'], 'initials': initials(user['name']), 'programme': user['programme'] or '', 'email': user['email'],
-                'civil': json.loads(user['etat_civil']) if user['etat_civil'] else {}},
+                'civil': json.loads(user['etat_civil']) if user['etat_civil'] else {},
+                'signature': json.loads(user['signature']) if user['signature'] else None},
             requests=serialize_requests('r.student_id = ?', (user['id'],), 'etudiant'),
             notifications=[{'id': n['id'], 'reqId': n['request_id'], 'at': n['at'], 'kind': n['kind'], 'title': n['title'], 'body': n['body'], 'read': bool(n['read'])}
                            for n in c.execute('SELECT * FROM notifications WHERE recipient_id = ? ORDER BY at', (user['id'],))],
@@ -772,6 +938,15 @@ def create_request(user, payload, uploads):
     if type_id not in TYPES:
         raise ApiError(400, 'Type de document inconnu.')
     file_fields = {f['id'] for f in TYPES[type_id]['fields'] if f['type'] == 'file' and visible(f, raw)}
+    # Convention : l'étudiant signe dans le formulaire (image PNG dessinée ou importée) ; à défaut, signature du profil.
+    student_img, student_src = None, None
+    if TYPES[type_id].get('student_sign'):
+        if payload.get('signature'):
+            student_img, student_src = check_signature_image(payload['signature']), 'signée lors de la saisie'
+        elif user['signature']:
+            student_img, student_src = json.loads(user['signature'])['img'], 'signature du profil'
+        else:
+            raise ApiError(400, 'Signez la convention : votre signature est obligatoire.')
     with tx() as c:
         stored = []
         names = {}
@@ -793,9 +968,32 @@ def create_request(user, payload, uploads):
             c.execute('UPDATE files SET request_id = ? WHERE id = ?', (rid, fid))
         sla = sla_of(type_id, data)
         add_history(c, rid, 'soumise', now, user['name'], user['id'])
-        add_history(c, rid, None, now + 1000, 'Flux automatique', None, f'Acheminée vers {SERVICES[t["service"]]} · délai cible {sla} j ouvrés', auto=True)
-        notify(c, rid, user['id'], 'soumise', 'Demande reçue',
-               f'{t["label"]} : transmise à {SERVICES[t["service"]]}. Disponibilité estimée le {fmt_date(add_business_days(now, sla))}.', now)
+        row = lambda: c.execute('SELECT * FROM requests WHERE id = ?', (rid,)).fetchone()  # noqa: E731
+        if is_instant(type_id, data):
+            # Document pré-signé : généré, signé et délivré immédiatement, sans intervention d'un agent.
+            at = now + 1000
+            c.execute("UPDATE requests SET status='prete', closed_at=? WHERE id=?", (at, rid))
+            sig = sign_request(c, row(), at, 'Délivrance automatique')
+            add_history(c, rid, 'prete', at, 'Flux automatique', None,
+                        f'Document pré-signé délivré automatiquement. {SIGNED_NOTE} par {sig["name"]} · code {sig["code"]}.')
+            notify(c, rid, user['id'], 'prete', 'Document prêt', f'{t["label"]} : document signé disponible en téléchargement.', at)
+        elif t.get('cosign'):
+            # Convention : pré-signée par la direction, il ne manque que la signature de l'encadrant pédagogique.
+            at = now + 1000
+            c.execute("UPDATE requests SET status='a_signer' WHERE id=?", (rid,))
+            sign_request(c, row(), at, 'Pré-signature automatique')
+            add_history(c, rid, 'a_signer', at, 'Flux automatique', None,
+                        f'Convention pré-signée par la direction. En attente de la signature de l’encadrant pédagogique ({data.get("encadrant", "")}).')
+            if student_img:  # la convention porte aussi la signature de l'étudiant, apposée dès la saisie
+                add_party_signature(c, row(), 'etudiant', user['name'], student_img)
+                add_history(c, rid, None, at, user['name'], user['id'], f'Signée électroniquement par l’étudiant·e ({student_src}).', auto=True)
+            notify(c, rid, user['id'], 'a_signer', 'Convention pré-signée',
+                   'Convention de stage : pré-signée par la direction. Téléchargez-la depuis « Mes demandes » et envoyez-la à votre encadrant pédagogique.', at)
+        else:
+            add_history(c, rid, None, now + 1000, 'Flux automatique', None, f'Acheminée vers {SERVICES[t["service"]]} · délai cible {sla} j ouvrés', auto=True)
+            extra = ' Votre carte étudiante provisoire est disponible dans « Mes demandes ».' if type_id == 'carte' else ''
+            notify(c, rid, user['id'], 'soumise', 'Demande reçue',
+                   f'{t["label"]} : transmise à {SERVICES[t["service"]]}. Disponibilité estimée le {fmt_date(add_business_days(now, sla))}.{extra}', now)
     return rid
 
 
@@ -819,6 +1017,8 @@ def transition(user, rid, payload):
         if status in ('info_requise', 'refusee') and not note:
             raise ApiError(400, 'Un message est obligatoire.')
         esign = needs_signature(r['type'], r['data'])
+        if status == 'prete' and TYPES[r['type']].get('cosign'):
+            raise ApiError(409, 'La convention est délivrée automatiquement dès que l’encadrant pédagogique l’a signée.')
         if status == 'prete' and r['status'] == 'en_cours' and esign:
             raise ApiError(409, 'Ce document doit d’abord être envoyé à la signature électronique.')
         if status == 'a_signer' and not esign:
@@ -831,13 +1031,17 @@ def transition(user, rid, payload):
         if status == 'prete' and esign:
             sig = sign_request(c, r, now, user['name'])
             note = (note + ' ' if note else '') + f'{SIGNED_NOTE} par {sig["name"]} · code {sig["code"]}.'
+        elif status == 'a_signer' and TYPES[r['type']].get('cosign'):
+            sign_request(c, r, now, 'Pré-signature automatique')
+            note = note or 'Convention pré-signée par la direction, en attente de la signature de l’encadrant pédagogique.'
         elif r['status'] == 'a_signer' and status == 'en_cours' and not note:
             note = 'Renvoyée en traitement avant signature.'
         add_history(c, rid, status, now, user['name'], user['id'], note)
         label = TYPES[r['type']]['label']
         title, body = {
             'en_cours': ('Prise en charge', f'{agent_name} ({SERVICES[r["service"]]}) traite votre demande : {label.lower()}.'),
-            'a_signer': ('En attente de signature', f'{label} : document établi, en attente de la signature électronique de la direction.'),
+            'a_signer': ('En attente de signature', f'{label} : pré-signée par la direction, en attente de la signature de votre encadrant pédagogique.' if TYPES[r['type']].get('cosign')
+                         else f'{label} : document établi, en attente de la signature électronique de la direction.'),
             'info_requise': ('Information complémentaire requise', f'{label} : {note}'),
             'prete': ('Document prêt', f'{label} disponible. {note}'.strip()),
             'refusee': ('Demande refusée', f'{label} : {note}'),
@@ -902,6 +1106,16 @@ def update_me(user, payload):
                 if k in payload['prefs']:
                     prefs[k] = bool(payload['prefs'][k])
             c.execute('UPDATE users SET prefs=? WHERE id=?', (json.dumps(prefs), user['id']))
+        if 'signature' in payload:
+            sig = payload['signature']
+            if sig is None:
+                c.execute('UPDATE users SET signature=NULL WHERE id=?', (user['id'],))
+            elif isinstance(sig, dict):
+                img = check_signature_image(sig.get('img'))
+                source = sig.get('source') if sig.get('source') in ('dessin', 'scan') else 'dessin'
+                c.execute('UPDATE users SET signature=? WHERE id=?', (json.dumps({'img': img, 'source': source, 'at': now_ms()}), user['id']))
+            else:
+                raise ApiError(400, 'Signature invalide.')
         if isinstance(payload.get('profile'), dict):
             p = payload['profile']
             tel = clean_text(p.get('tel'), 30, 'Téléphone')
@@ -912,6 +1126,126 @@ def update_me(user, payload):
             if mail2 and not re.match(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$', mail2):
                 raise ApiError(400, 'Adresse e-mail personnelle invalide.')
             c.execute('UPDATE users SET profile=? WHERE id=?', (json.dumps({'tel': tel, 'mail2': mail2, 'adr': adr, 'at': now_ms()}, ensure_ascii=False), user['id']))
+
+
+MAX_SIGNATURE = 300 * 1024
+
+
+def check_signature_image(img):
+    """Image de signature : PNG en data URL, 300 Ko et 2000 × 1000 px au plus."""
+    prefix = 'data:image/png;base64,'
+    if not isinstance(img, str) or not img.startswith(prefix) or len(img) > MAX_SIGNATURE * 4 // 3 + 64:
+        raise ApiError(400, 'Signature : image PNG attendue (300 Ko maximum).')
+    try:
+        raw = base64.b64decode(img[len(prefix):], validate=True)
+    except ValueError:
+        raise ApiError(400, 'Signature : image illisible.')
+    if not raw.startswith(b'\x89PNG\r\n\x1a\n') or raw[12:16] != b'IHDR':
+        raise ApiError(400, 'Signature : image PNG attendue.')
+    w, h = int.from_bytes(raw[16:20], 'big'), int.from_bytes(raw[20:24], 'big')
+    if not (20 <= w <= 2000 and 10 <= h <= 1000):
+        raise ApiError(400, 'Signature : dimensions non valides.')
+    return prefix + base64.b64encode(raw).decode()
+
+
+def add_party_signature(c, r, role, name, img):
+    """Appose une signature manuscrite numérisée (encadrant ou étudiant) sur une demande."""
+    try:
+        cos = json.loads(r['cosign'] or '{}')
+    except (TypeError, ValueError):
+        cos = {}
+    at = now_ms()
+    cos[role] = {'name': name, 'img': img, 'at': at, 'code': party_code(r['id'], role, img, at)}
+    c.execute('UPDATE requests SET cosign=? WHERE id=?', (json.dumps(cos, ensure_ascii=False), r['id']))
+    return cos[role]
+
+
+def student_sign(user, rid):
+    """L'étudiant appose sa signature enregistrée sur un document qui la requiert (convention)."""
+    if not user['signature']:
+        raise ApiError(409, 'Enregistrez d’abord votre signature dans « Mon profil ».')
+    with tx() as c:
+        r = load_request(c, rid)
+        if r['student_id'] != user['id']:
+            raise ApiError(404, 'Demande introuvable.')
+        if not TYPES[r['type']].get('student_sign'):
+            raise ApiError(409, 'Ce document ne requiert pas votre signature.')
+        if r['status'] == 'refusee':
+            raise ApiError(409, 'Cette demande est clôturée.')
+        if 'etudiant' in cosign_of(r):
+            raise ApiError(409, 'Vous avez déjà signé ce document.')
+        img = json.loads(user['signature'])['img']
+        add_party_signature(c, r, 'etudiant', user['name'], img)
+        add_history(c, rid, None, now_ms(), user['name'], user['id'], 'Signée électroniquement par l’étudiant·e.', auto=True)
+
+
+def cosign_request(rid, token):
+    """Demande visée par un lien de signature d'encadrant (jeton vérifié en temps constant)."""
+    if not isinstance(token, str) or not re.fullmatch(r'[0-9a-f]{32}', token) or not re.fullmatch(r'[A-Z0-9\-]{1,30}', rid or ''):
+        raise ApiError(404, 'Lien de signature invalide.')
+    if not hmac.compare_digest(token, cosign_token(rid)):
+        raise ApiError(404, 'Lien de signature invalide.')
+    r = db().execute('SELECT * FROM requests WHERE id = ?', (rid,)).fetchone()
+    if not r or not TYPES[r['type']].get('cosign'):
+        raise ApiError(404, 'Lien de signature invalide.')
+    return r
+
+
+def cosign_summary(r):
+    data = json.loads(r['data'])
+    s = db().execute('SELECT name, programme FROM users WHERE id = ?', (r['student_id'],)).fetchone()
+    enc = cosign_of(r).get('encadrant')
+    return {'ref': r['id'], 'label': TYPES[r['type']]['label'], 'status': r['status'], 'student': s['name'], 'programme': s['programme'] or '',
+            'organisme': data.get('organisme', ''), 'theme': data.get('theme', ''), 'debut': data.get('debut', ''), 'fin': data.get('fin', ''),
+            'typeStage': data.get('type_stage', ''), 'encadrant': data.get('encadrant', ''),
+            'signedAt': enc['at'] if enc else None, 'signedBy': enc['name'] if enc else None}
+
+
+def cosign_submit(rid, payload):
+    """L'encadrant pédagogique signe la convention : elle devient complète et est délivrée à l'étudiant."""
+    r = cosign_request(rid, payload.get('t'))
+    img = check_signature_image(payload.get('img'))
+    if payload.get('accord') is not True:
+        raise ApiError(400, 'Merci de confirmer votre accord.')
+    with tx() as c:
+        r = load_request(c, r['id'])
+        if r['status'] != 'a_signer':
+            raise ApiError(409, 'Cette convention n’attend plus de signature.')
+        name = json.loads(r['data']).get('encadrant') or 'Encadrant pédagogique'
+        add_party_signature(c, r, 'encadrant', name, img)
+        now = now_ms()
+        c.execute("UPDATE requests SET status='prete', closed_at=? WHERE id=?", (now, rid))
+        add_history(c, rid, 'prete', now, name, None, f'Signée par l’encadrant pédagogique ({name}). Convention complète, {SIGNED_NOTE.lower()} par la direction.')
+        notify(c, rid, r['student_id'], 'prete', 'Convention signée',
+               f'Convention de stage : signée par votre encadrant pédagogique ({name}). Elle est disponible en téléchargement.', now)
+
+
+def verify_public(ref, code):
+    """Vérification publique d'un document via son QR code : authenticité et intégrité."""
+    bad = {'valid': False}
+    if not isinstance(ref, str) or not isinstance(code, str) or not re.fullmatch(r'[A-Z0-9\-]{1,30}', ref) or not re.fullmatch(r'[0-9A-F\-]{24}', code):
+        return bad
+    r = db().execute('SELECT r.*, u.name AS s_name, u.student_no AS s_no, u.programme AS s_prog FROM requests r JOIN users u ON u.id = r.student_id WHERE r.id = ?', (ref,)).fetchone()
+    if not r:
+        return bad
+    no = r['s_no'] or ''
+    base = {'ref': r['id'], 'label': TYPES[r['type']]['label'], 'holder': r['s_name'], 'programme': r['s_prog'] or '',
+            'studentNo': (no[:3] + '•' * max(0, len(no) - 6) + no[-3:]) if len(no) > 6 else no}
+    if r['type'] == 'carte' and hmac.compare_digest(code, card_code(r)):
+        expires = r['created_at'] + CARD_DAYS * DAY
+        valid = r['status'] in OPEN and now_ms() < expires
+        return {**base, 'valid': valid, 'kind': 'carte', 'label': 'Carte étudiante provisoire', 'issuedAt': r['created_at'], 'expiresAt': expires,
+                'reason': None if valid else ('Carte définitive délivrée : la carte provisoire n’est plus valable.' if r['status'] == 'prete' else 'Carte provisoire expirée ou annulée.')}
+    if r['status'] != 'prete' or not documents.has_document(r['type'], json.loads(r['data'])):
+        return bad
+    sig = verify_signature(r)
+    if sig and hmac.compare_digest(code, sig['code']):
+        cos = cosign_of(r)
+        return {**base, 'valid': True, 'kind': 'document', 'issuedAt': r['closed_at'], 'signedBy': sig['name'], 'signedTitle': sig['title'], 'signedAt': sig['at'],
+                'cosigned': [{'role': {'encadrant': 'Encadrant pédagogique', 'etudiant': 'Étudiant·e'}[k], 'name': v['name'], 'at': v['at']} for k, v in cos.items()]}
+    if not sig and hmac.compare_digest(code, doc_code(r)):
+        return {**base, 'valid': True, 'kind': 'document', 'issuedAt': r['closed_at'], 'signedBy': None}
+    return bad
 
 
 # ── Sessions ───────────────────────────────────────────────────────────────
@@ -945,11 +1279,11 @@ def throttled(key):
 
 
 # ── HTTP ───────────────────────────────────────────────────────────────────
-PUBLIC_PAGES = {'index.html', 'connexion.html'}
+PUBLIC_PAGES = {'index.html', 'connexion.html', 'signer.html', 'verifier.html'}
 STUDENT_PAGES = {'nouvelle-demande.html', 'mes-demandes.html', 'notifications.html', 'profil.html'}
 AGENT_PAGES = {'file-traitement.html', 'tableau-de-bord.html', 'statistiques.html'}
-ASSETS = {'assets/portail.css', 'assets/portail.js', 'assets/logo-ensa-khouribga.png', 'assets/ensa-batiment.jpg',
-          'assets/doc-entete.png', 'assets/doc-pied.png', 'assets/doc-logo-ensa.png',
+ASSETS = {'assets/portail.css', 'assets/portail.js', 'assets/signature.js', 'assets/logo-ensa-khouribga.png', 'assets/ensa-batiment.jpg',
+          'assets/doc-entete.png', 'assets/doc-pied.png', 'assets/doc-logo-ensa.png', 'assets/doc-logo-usms.png',
           'assets/vendor/jspdf.umd.min.js', 'assets/vendor/html2canvas.min.js'}
 
 
@@ -970,6 +1304,11 @@ def parse_multipart(content_type, body):
         else:
             fields[name] = payload.decode('utf-8', 'replace')
     return fields, files
+
+
+PUBLIC_POST = {'api/cosignature'}
+DOC_CSP = "default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+HOST_RE = re.compile(r'^[A-Za-z0-9.\-]+(:\d{1,5})?$|^\[[0-9a-fA-F:]+\](:\d{1,5})?$')
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -1043,7 +1382,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             host = self.headers.get('Host', '')
             if origin and urlparse(origin).netloc != host:
                 return self.error(403, 'Origine refusée.')
-            if self.headers.get('X-Espace') not in COOKIE:
+            if self.headers.get('X-Espace') not in COOKIE and not (self.headers.get('X-Espace') == 'public' and path in PUBLIC_POST):
                 return self.error(403, 'En-tête X-Espace manquant.')
             return self.api('POST', path[4:], url)
         except ApiError as e:
@@ -1093,6 +1432,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.login()
         if route == 'logout' and method == 'POST':
             return self.logout()
+        # Routes publiques : vérification d'un document, signature de l'encadrant (lien à jeton).
+        q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        if route == 'verifier' and method == 'GET':
+            return self.json(200, verify_public(q.get('ref'), q.get('c')))
+        if route == 'cosignature' and method == 'GET':
+            return self.json(200, cosign_summary(cosign_request(q.get('ref', ''), q.get('t'))))
+        if route == 'cosignature/document' and method == 'GET':
+            r = cosign_request(q.get('ref', ''), q.get('t'))
+            return self.render_document(r, preview=r['status'] != 'prete')
+        if route == 'cosignature' and method == 'POST':
+            payload, _ = self.read_body()
+            cosign_submit(payload.get('ref', ''), payload)
+            return self.json(200, {'ok': True})
         if espace not in COOKIE:
             raise ApiError(400, 'Espace non précisé.')
         user = self.user_for(espace)
@@ -1114,6 +1466,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if method == 'GET' and m:
             return self.document(user, m.group(1))
 
+        m = re.fullmatch(r'demandes/([A-Z0-9\-]{1,30})/carte-provisoire', route)
+        if method == 'GET' and m:
+            return self.temp_card(user, m.group(1))
+
         if method != 'POST':
             raise ApiError(404, 'Introuvable.')
         payload, files = self.read_body()
@@ -1124,6 +1480,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             rid, action = m.groups()
             if action == 'complement' and user['role'] == 'etudiant':
                 answer_info(user, rid, payload.get('text'), files.get('fichier'))
+            elif action == 'signer' and user['role'] == 'etudiant':
+                student_sign(user, rid)
             elif user['role'] != 'agent':
                 raise ApiError(403, 'Action réservée aux agents de la scolarité.')
             elif action == 'statut':
@@ -1156,15 +1514,57 @@ class Handler(http.server.BaseHTTPRequestHandler):
         data = json.loads(r['data'])
         if r['type'] not in documents.DOC_TYPES:
             raise ApiError(404, 'Aucun document généré pour ce type de demande.')
-        if user['role'] != 'agent' and (r['status'] != 'prete' or not documents.has_document(r['type'], data)):
+        presigned = r['status'] == 'a_signer' and TYPES[r['type']].get('cosign')  # convention pré-signée : consultable
+        if user['role'] != 'agent' and not presigned and (r['status'] != 'prete' or not documents.has_document(r['type'], data)):
             raise ApiError(403, 'Le document n’est pas encore disponible.')
+        self.render_document(r, preview=r['status'] != 'prete')
+
+    def base_url(self):
+        if getattr(self.server, 'public_url', None):
+            return self.server.public_url
+        host = self.headers.get('Host') or ''
+        if not HOST_RE.match(host):
+            host = '%s:%s' % self.server.server_address[:2]
+        return ('https' if self.server.secure_cookies else 'http') + '://' + host
+
+    def verify_url(self, rid, code):
+        return self.base_url() + '/verifier.html?ref=' + quote(rid) + '&c=' + code
+
+    def render_document(self, r, preview):
+        """Document officiel : aperçu filigrané, ou document délivré avec signatures et QR code de vérification."""
+        data = json.loads(r['data'])
         student = db().execute('SELECT * FROM users WHERE id = ?', (r['student_id'],)).fetchone()
+        # Convention en attente de l'encadrant : déjà pré-signée par la direction, sans QR tant qu'elle n'est pas complète.
+        pending = preview and r['status'] == 'a_signer' and bool(TYPES[r['type']].get('cosign'))
+        sig = verify_signature(r) if (not preview or pending) else None
+        verify = None
+        if not preview:
+            code = verification_code(r)
+            url = self.verify_url(r['id'], code)
+            verify = {'code': code, 'url': url, 'qr': qr.svg(url)}
         req = {'id': r['id'], 'type': r['type'], 'data': data, 'status': r['status'], 'closed_at': r['closed_at'],
-               'signature': verify_signature(r) if r['status'] == 'prete' else None}
-        body = documents.render(req, student, draft=r['status'] != 'prete').encode()
-        self.send(200, body, 'text/html; charset=utf-8', headers={
-            'Cache-Control': 'no-store',
-            'Content-Security-Policy': "default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"})
+               'signature': sig, 'cosign': cosign_of(r), 'verify': verify}
+        body = documents.render(req, student, draft=preview and not pending, pending=pending).encode()
+        self.send(200, body, 'text/html; charset=utf-8', headers={'Cache-Control': 'no-store', 'Content-Security-Policy': DOC_CSP})
+
+    def temp_card(self, user, rid):
+        """Carte étudiante provisoire, valable tant que le duplicata est en préparation (30 jours au plus)."""
+        r = db().execute('SELECT * FROM requests WHERE id = ?', (rid,)).fetchone()
+        if not r or (user['role'] != 'agent' and r['student_id'] != user['id']) or r['type'] != 'carte':
+            raise ApiError(404, 'Demande introuvable.')
+        expires = r['created_at'] + CARD_DAYS * DAY
+        if r['status'] not in OPEN or now_ms() >= expires:
+            raise ApiError(410, 'La carte provisoire n’est plus valable : votre carte définitive est prête ou la demande est clôturée.')
+        student = db().execute('SELECT * FROM users WHERE id = ?', (r['student_id'],)).fetchone()
+        photo = None
+        f = db().execute("SELECT id, mime FROM files WHERE request_id = ? AND field = 'photo' AND mime IN ('image/png', 'image/jpeg') ORDER BY at DESC LIMIT 1", (rid,)).fetchone()
+        if f and (DATA_DIR / 'fichiers' / f['id']).is_file():
+            photo = f'data:{f["mime"]};base64,' + base64.b64encode((DATA_DIR / 'fichiers' / f['id']).read_bytes()).decode()
+        code = card_code(r)
+        url = self.verify_url(r['id'], code)
+        body = documents.carte_provisoire({'id': r['id'], 'created_at': r['created_at'], 'expires': expires, 'annee': ANNEES[0]},
+                                          student, photo, {'code': code, 'url': url, 'qr': qr.svg(url)}).encode()
+        self.send(200, body, 'text/html; charset=utf-8', headers={'Cache-Control': 'no-store', 'Content-Security-Policy': DOC_CSP})
 
     def download(self, user, fid):
         f = db().execute('SELECT f.*, r.student_id FROM files f JOIN requests r ON r.id = f.request_id WHERE f.id = ?', (fid,)).fetchone()
@@ -1219,6 +1619,7 @@ def main(argv=None):
     p.add_argument('--port', type=int, default=8766)
     p.add_argument('--sans-demo', action='store_true', help='premier démarrage sans comptes ni données de démonstration')
     p.add_argument('--cookies-secure', action='store_true', help='à activer derrière un proxy HTTPS')
+    p.add_argument('--url-publique', help='adresse officielle du portail encodée dans les QR codes (ex. https://portail.ensak.ac.ma)')
     sub = p.add_subparsers(dest='cmd')
     a = sub.add_parser('compte', help='créer ou modifier un compte')
     a.add_argument('--email', required=True); a.add_argument('--nom', required=True)
@@ -1287,6 +1688,7 @@ def main(argv=None):
         print('\n'.join('  ' + l for l in lines))
     srv = http.server.ThreadingHTTPServer((args.host, args.port), Handler)
     srv.secure_cookies = args.cookies_secure
+    srv.public_url = (args.url_publique or '').rstrip('/') or None
     print(f'Portail Scolarité prêt : http://{"127.0.0.1" if args.host in ("0.0.0.0", "") else args.host}:{args.port}', flush=True)
     try:
         srv.serve_forever()

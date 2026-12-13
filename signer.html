@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Signer une convention de stage · ENSA Khouribga</title>
+<link rel="stylesheet" href="assets/portail.css">
+<style>
+  body { background: var(--bg); }
+  .pub-top { background: var(--surface); border-bottom: 1px solid var(--border-soft); }
+  .pub-top .in { max-width: 1280px; margin: 0 auto; padding: 14px var(--container-gutter-phone); display: flex; align-items: center; gap: 14px; }
+  .pub-top img { height: 44px; }
+  .pub-top span { font-size: 13px; color: var(--muted); border-left: 1px solid var(--border-soft); padding-left: 14px; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: var(--space-8) var(--container-gutter-phone) var(--space-12); }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--space-6); align-items: start; margin-top: var(--space-5); }
+  .doc { height: 78vh; min-height: 520px; border: 0; width: 100%; border-radius: var(--radius-lg); background: #e9e9ec; box-shadow: 0 0 0 1px var(--border-soft); }
+  .side { position: sticky; top: 16px; }
+  .kv { display: grid; grid-template-columns: 120px 1fr; margin: var(--space-4) 0 0; font-size: 14px; }
+  .kv dt, .kv dd { margin: 0; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .kv dt { color: var(--muted); }
+  .pad-wrap { position: relative; margin-top: var(--space-4); }
+  .sig-pad { display: block; width: 100%; height: 180px; background: #fff; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1.5px var(--ring-warm); touch-action: none; cursor: crosshair; }
+  .pad-wrap .baseline { position: absolute; left: 22px; right: 22px; bottom: 44px; border-bottom: 1px dashed var(--border-soft); pointer-events: none; }
+  .pad-wrap .hint { position: absolute; left: 22px; bottom: 20px; font-size: 12px; color: var(--meta); pointer-events: none; }
+  .check { display: flex; gap: var(--space-3); align-items: flex-start; font-size: 14px; margin-top: var(--space-4); cursor: pointer; }
+  .check input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); flex: none; }
+  .acts { display: flex; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-5); }
+  .state { padding: var(--space-5); border-radius: var(--radius-md); background: var(--success-tint); color: var(--success-ink); margin-top: var(--space-4); }
+  .state.ko { background: var(--danger-tint); color: color-mix(in oklab, var(--danger), black 40%); }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } .side { position: static; order: -1; } .doc { height: 70vh; } }
+</style>
+</head>
+<body>
+<header class="pub-top"><div class="in"><img src="assets/doc-logo-ensa.png" alt="ENSA Khouribga"><span>Signature de convention de stage — encadrant pédagogique</span></div></header>
+<main class="wrap" data-od-id="cosign-page">
+  <p class="eyebrow">Convention de stage</p>
+  <h1 id="title">Signature de l’encadrant pédagogique</h1>
+  <div id="main"></div>
+</main>
+<script src="assets/signature.js"></script>
+<script>
+(function () {
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const dshort = iso => iso ? new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
+  const q = new URLSearchParams(location.search), ref = q.get('ref') || '', token = q.get('t') || '';
+  const docUrl = '/api/cosignature/document?ref=' + encodeURIComponent(ref) + '&t=' + encodeURIComponent(token);
+
+  function fail(msg) { $('#main').innerHTML = '<div class="state ko" role="alert">' + esc(msg) + '</div>'; }
+
+  async function load() {
+    let info;
+    try {
+      const res = await fetch('/api/cosignature?ref=' + encodeURIComponent(ref) + '&t=' + encodeURIComponent(token), { cache: 'no-store' });
+      info = await res.json();
+      if (!res.ok) return fail(info.error || 'Lien de signature invalide.');
+    } catch (e) { return fail('Le portail est momentanément injoignable. Réessayez plus tard.'); }
+    render(info);
+  }
+
+  function render(i) {
+    const facts = [['Étudiant·e', i.student], ['Formation', i.programme], ['Stage', i.typeStage], ['Organisme', i.organisme], ['Thème', i.theme || '—'], ['Période', dshort(i.debut) + ' → ' + dshort(i.fin)], ['Référence', i.ref]];
+    let side;
+    if (i.status === 'prete' && i.signedAt) {
+      side = '<div class="state" data-od-id="cosign-done"><b>Convention signée.</b> Vous l’avez signée le ' + new Date(i.signedAt).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' }) + '. L’étudiant·e l’a reçue et peut la télécharger.</div>';
+    } else if (i.status !== 'a_signer') {
+      side = '<div class="state ko">Cette convention n’attend plus de signature (statut : ' + esc(i.status) + ').</div>';
+    } else {
+      side = '<p class="body-sm body-muted" style="margin-top:var(--space-4)">La convention est déjà signée par la direction de l’ENSA Khouribga. Relisez-la, puis signez dans l’espace blanc avec le doigt, un stylet ou la souris.</p>' +
+        '<div class="pad-wrap"><canvas class="sig-pad" id="pad" aria-label="Zone de signature"></canvas><span class="baseline" aria-hidden="true"></span><span class="hint">Signature de ' + esc(i.encadrant || 'l’encadrant') + '</span></div>' +
+        '<label class="check"><input type="checkbox" id="accord"><span>Je, <b>' + esc(i.encadrant || 'encadrant pédagogique') + '</b>, accepte d’assurer l’encadrement pédagogique de ce stage et approuve les termes de la convention.</span></label>' +
+        '<p class="field-error hidden" id="err" role="alert" style="margin-top:6px"></p>' +
+        '<div class="acts"><button class="btn btn-primary" id="sign" data-od-id="btn-cosign" disabled>Signer la convention</button><button class="btn btn-ghost" id="clear" type="button">Effacer</button></div>';
+    }
+    $('#main').innerHTML = '<div class="grid"><iframe class="doc" src="' + docUrl + '" title="Convention de stage"></iframe>' +
+      '<aside class="card side"><h2 class="sec-title" style="font-size:17px">' + esc(i.label) + '</h2><dl class="kv">' + facts.map(([k, v]) => '<dt>' + k + '</dt><dd>' + esc(v) + '</dd>').join('') + '</dl>' + side + '</aside></div>';
+    if (!$('#pad')) return;
+    const pad = new Signature.SignaturePad($('#pad'));
+    const sync = () => { $('#sign').disabled = pad.isEmpty() || !$('#accord').checked; };
+    pad.onChange(sync); $('#accord').addEventListener('change', sync);
+    $('#clear').addEventListener('click', () => pad.clear());
+    $('#sign').addEventListener('click', async () => {
+      const img = pad.toDataURL(); if (!img) return;
+      $('#sign').disabled = true; $('#sign').textContent = 'Signature…';
+      try {
+        const res = await fetch('/api/cosignature', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Espace': 'public' }, body: JSON.stringify({ ref, t: token, img, accord: true }) });
+        const out = await res.json();
+        if (!res.ok) throw new Error(out.error || 'La signature n’a pas pu être enregistrée.');
+        load();
+      } catch (e) {
+        $('#err').textContent = e.message; $('#err').classList.remove('hidden');
+        $('#sign').textContent = 'Signer la convention'; sync();
+      }
+    });
+  }
+
+  if (!ref || !token) fail('Lien de signature incomplet : utilisez le lien exact transmis par l’étudiant·e.');
+  else load();
+})();
+</script>
+</body>
+</html>
