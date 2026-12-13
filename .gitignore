@@ -1,0 +1,40 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# --- Node (tests d'interface) ---
+node_modules/
+
+# --- Données locales du serveur (recréées au premier démarrage) ---
+serveur/donnees/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+
+# --- Mots de passe / comptes de test : ne jamais publier ---
+comptes-*.txt
+.env
+.env.*
+
+# --- Journaux ---
+*.log
+
+# --- Sauvegardes de base de données ---
+sauvegarde-base-avant-ensak/
+
+# --- Fichiers internes de l'éditeur (Open Design) ---
+.file-versions/
+.od-skills/
+
+# --- Système / éditeurs ---
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp

@@ -1,0 +1,15 @@
+# Fins de ligne cohérentes entre Windows, macOS et Linux
+* text=auto eol=lf
+
+# Les scripts Windows doivent garder CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Fichiers binaires
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.sqlite binary
